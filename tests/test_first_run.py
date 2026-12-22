@@ -1,5 +1,7 @@
 """Setting up on a new PC. Nothing here downloads, and the real settings and Start menu are never touched."""
 
+import subprocess
+import sys
 import types
 
 import pytest
@@ -177,7 +179,7 @@ def test_setup_starts_with_a_key_saved_for_freefall_but_not_with_one_that_was_ju
 
 
 def test_entering_a_key_in_a_terminal_keeps_it(pc, monkeypatch, capsys):
-    monkeypatch.setattr(first_run.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(first_run, "at_a_terminal", lambda: True)
     typed = iter(["made-up-key-0123456789", "oops"])
     monkeypatch.setattr(first_run.getpass, "getpass", lambda _question: next(typed))
 
@@ -188,8 +190,19 @@ def test_entering_a_key_in_a_terminal_keeps_it(pc, monkeypatch, capsys):
     assert "made-up-key" not in said and not settings.settings_path().exists()
 
 
+@pytest.mark.parametrize("nobody", [subprocess.DEVNULL, subprocess.PIPE])
+def test_asking_for_a_key_where_nobody_can_type_ends_at_once(nobody):
+    code = "import sys; from freefall_win import first_run; sys.exit(first_run.main(['--key', 'gemini']))"
+
+    run = subprocess.run(
+        [sys.executable, "-c", code], stdin=nobody, capture_output=True, text=True, timeout=30, check=False
+    )
+
+    assert run.returncode == 2 and "Run this yourself" in run.stdout
+
+
 def test_an_agent_cannot_enter_a_key(pc, monkeypatch, capsys):
-    monkeypatch.setattr(first_run.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
+    monkeypatch.setattr(first_run, "at_a_terminal", lambda: False)
     monkeypatch.setattr(first_run.getpass, "getpass", lambda _question: pytest.fail("asked"))
 
     assert first_run.main(["--key", "gemini"]) == 2

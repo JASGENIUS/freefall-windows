@@ -137,10 +137,22 @@ def report_planners(found: dict[str, str | None], tell: Callable[[str], None]) -
     return first
 
 
+def at_a_terminal() -> bool:
+    """Whether a person can type here. `isatty` alone is not enough: on Windows it is also true for the null device,
+    which is what an agent's commands often get, and asking there waits for ever."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    import ctypes
+    import msvcrt
+
+    handle, mode = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno())), ctypes.c_ulong()
+    return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+
+
 def enter_key(name: str, ask: Callable[[str], str], tell: Callable[[str], None]) -> int:
     """Ask for an API key and keep it in Windows Credential Manager. Only for a person at a terminal."""
     provider = API_PROVIDERS[name]
-    if sys.stdin is None or not sys.stdin.isatty():
+    if not at_a_terminal():
         tell(f"Run this yourself in a terminal, so that nobody else sees the key: freefall-win-setup --key {name}")
         return 2
     tell(f"{provider.terms}\nGet a key: {provider.key_page}")
