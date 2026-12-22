@@ -123,6 +123,16 @@ class FakeListener:
         self.paused = paused
 
 
+class HandTimer(speech_control.QTimer):
+    """One-shot timers wait until the test calls `later`, however slow the machine is."""
+
+    due: ClassVar[list] = []
+
+    @staticmethod
+    def singleShot(after_ms, start):
+        HandTimer.due.append((after_ms, start))
+
+
 class World:
     """What the controller touches outside itself, recorded."""
 
@@ -137,6 +147,8 @@ def world(qapp, tmp_path, monkeypatch):
     world = World()
     FakeRunner.made, FakeClaude.made, FakeHost.made = [], [], []
     world.pointed = []
+    HandTimer.due = []
+    monkeypatch.setattr(speech_control, "QTimer", HandTimer)
     monkeypatch.setattr(controller_module, "pointer_home", lambda _display: (640, 480))
     monkeypatch.setattr(controller_module.win32, "move_window", lambda _hwnd, x, y: world.pointed.append((x, y)))
     monkeypatch.setattr(controller_module, "ClaudeHost", FakeHost)
@@ -1066,7 +1078,6 @@ def end_task(ctl, answer="Done.") -> None:
 
 def test_with_the_chatgpt_planner_what_is_said_meanwhile_waits_and_runs_in_order(world, monkeypatch):
     ctl = make(world, monkeypatch, LISTENING)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
 
     overhear(ctl, monkeypatch, "Freefall, open notepad", "open paint", "then open the calculator")
     shown, before_the_end = ctl.hud.step.text(), submitted(ctl)
@@ -1085,8 +1096,12 @@ def test_with_the_chatgpt_planner_what_is_said_meanwhile_waits_and_runs_in_order
 
 
 def later(ctl) -> None:
-    """Let what waits for a request to end have its turn."""
-    QTest.qWait(int(speech_control.NEXT_AFTER_S * 1000) + 100)
+    """The moment for reading the answer is over: let what waits have its turn."""
+    due, HandTimer.due = HandTimer.due, []
+    for after_ms, start in due:
+        assert after_ms == speech_control.NEXT_AFTER_S * 1000
+        start()
+    QApplication.processEvents()
 
 
 def test_what_waited_is_dropped_when_the_session_is_replaced(world, monkeypatch):
@@ -1102,7 +1117,6 @@ def test_what_waited_is_dropped_when_the_session_is_replaced(world, monkeypatch)
 
 def test_what_waited_is_not_sent_to_a_later_session_or_over_a_disconnect(world, monkeypatch):
     ctl = make(world, monkeypatch, LISTENING)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
 
     overhear(ctl, monkeypatch, "Freefall, open notepad", "delete the old files")
     say(ctl, events.LABEL, "Listening", source=controller_module.SOURCE_CLAUDE)
@@ -1156,7 +1170,6 @@ def test_a_microphone_that_is_opened_again_keeps_the_conversation_going(world, m
 def test_a_stop_drops_what_was_waiting_to_go_next(world, monkeypatch):
     ctl = make(world, monkeypatch, LISTENING)
 
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
     overhear(ctl, monkeypatch, "Freefall, open notepad", "make it bigger", "stop")
     say(ctl, events.STOPPED, "Stopped.")
     say(ctl, events.LABEL, "Listening", source=controller_module.SOURCE_CLAUDE)
@@ -1521,7 +1534,6 @@ def test_what_waited_can_still_be_called_off_in_the_moment_before_it_starts(worl
 @pytest.mark.parametrize("call_off", ["escape", "tray", "shortcut"])
 def test_every_way_to_stop_also_calls_off_what_was_about_to_start(world, monkeypatch, call_off):
     ctl = make(world, monkeypatch, LISTENING)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
 
     overhear(ctl, monkeypatch, "Freefall, open notepad", "close all tabs")
     say(ctl, events.LABEL, "Listening", source=controller_module.SOURCE_CLAUDE)
@@ -1622,7 +1634,6 @@ def test_what_is_said_meanwhile_goes_to_claude_and_no_older_step_runs_until_it_w
 
 def test_a_change_stays_in_the_task_and_another_job_runs_after_it(world, monkeypatch):
     ctl = make(world, monkeypatch, TALKING_TO_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
     lines = step_lines(ctl, monkeypatch)
 
     overhear(ctl, monkeypatch, "Freefall, draw a house", "make the roof red", "look up flights to Montreal")
@@ -1656,7 +1667,6 @@ def test_a_waiting_request_can_be_called_off_and_talk_for_others_is_left_out(wor
 
 def test_something_claude_never_took_in_waits_instead_of_getting_lost(world, monkeypatch):
     ctl = make(world, monkeypatch, TALKING_TO_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
 
     overhear(ctl, monkeypatch, "Freefall, draw a cat", "open notepad")
     FakeClaude.made[0].takes_more = False  # its answer is already on the way
@@ -1669,7 +1679,6 @@ def test_something_claude_never_took_in_waits_instead_of_getting_lost(world, mon
 
 def test_stop_ends_the_task_and_empties_the_queue(world, monkeypatch):
     ctl = make(world, monkeypatch, TALKING_TO_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
 
     overhear(ctl, monkeypatch, "Freefall, draw a cat", "then open notepad")
     decided(ctl, "next", 1)
@@ -1735,7 +1744,6 @@ def test_with_the_chatgpt_planner_holding_the_shortcut_still_stops_the_task(worl
 
 def test_a_request_put_off_while_holding_the_shortcut_runs_without_always_listening(world, monkeypatch):
     ctl = make(world, monkeypatch, WITH_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.05)
     monkeypatch.setattr(
         controller_module.voice,
         "transcribe_in_background",
@@ -1785,7 +1793,6 @@ def talk(world, monkeypatch):
 
 def test_the_next_request_does_not_start_while_you_are_talking(world, monkeypatch, talk):
     ctl = make(world, monkeypatch, WITH_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.02)
     ctl.submit("draw a house")
     ctl._said_meanwhile("open notepad")
     decided(ctl, "next", 1)
@@ -1806,7 +1813,6 @@ def test_the_next_request_does_not_start_while_you_are_talking(world, monkeypatc
 @pytest.mark.parametrize("words", ["stop", "Freefall, stop.", "goodbye Freefall"])
 def test_stop_said_into_the_shortcut_as_the_task_ends_calls_off_what_waits(world, monkeypatch, talk, words):
     ctl = make(world, monkeypatch, WITH_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.02)
     ctl.submit("draw a house")
     ctl._said_meanwhile("open notepad")
     decided(ctl, "next", 1)
@@ -1830,7 +1836,6 @@ def test_stop_with_the_name_said_into_the_shortcut_stops_the_task(world, monkeyp
 
 def test_the_answer_and_the_next_request_come_after_a_talk_that_came_to_nothing(world, monkeypatch, talk):
     ctl = make(world, monkeypatch, WITH_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.02)
     ctl.submit("draw a house")
     ctl._said_meanwhile("open notepad")
     decided(ctl, "next", 1)
@@ -1861,7 +1866,6 @@ def test_a_question_that_comes_up_while_you_talk_stays_until_you_answer_it(world
 
 def test_what_is_said_after_a_stop_runs_once_claude_has_ended(world, monkeypatch):
     ctl = make(world, monkeypatch, TALKING_TO_CLAUDE)
-    monkeypatch.setattr(speech_control, "NEXT_AFTER_S", 0.02)
 
     overhear(ctl, monkeypatch, "Freefall, draw a house", "then open paint", "stop")
     say(ctl, events.STOPPED, "Stopped.")

@@ -111,6 +111,7 @@ Don't send it requests yourself. It would use the computer while the user is on 
 | What you see | What to do |
 |---|---|
 | `uv` is not recognized | Use the `$env:Path` line from step 2, or a new shell |
+| `claude.ps1 cannot be loaded because running scripts is disabled` | Type `claude.cmd` in place of `claude`. Leave the script policy as it is |
 | `Access is denied` or a file in use, while installing | Freefall is running. Ask the user to quit it from its tray icon |
 | `Claude Code: not found` though `claude` works | Install Claude Code for this Windows user, then run step 5 again |
 | `ChatGPT plan: not found` though `codex` works | It is probably the npm script. The real `codex.exe` is needed |
@@ -135,6 +136,7 @@ Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech mod
 
 - Set up with `uv sync --python 3.13`. Before you call something done, run `uv run pytest -q`, `uv run ruff check .` and `uv run ruff format --check .`
 - The tests use stand-ins for the screen, mouse, keyboard and microphone. Keep it that way: a test must never touch the real ones.
+- A test must not depend on how fast the PC is. `HandTimer` in `tests/test_controller.py` shows how.
 - `README.md` says what each file does. Keep files under 800 lines.
 - `scripts/smoke_pause.py` and `scripts/smoke_steer.py` run against the real brain and touch nothing. `scripts/smoke_drive.py` moves the user's mouse: ask first.
 - What the user said or typed goes in `transcript.log`, and only when they turned that on. It never goes in `app.log`.
