@@ -7,15 +7,18 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from freefall_win import protocol, settings
+from freefall_win.report import key_question
 from freefall_win.ui.hud import Hud
+from freefall_win.ui.key_dialog import key_dialog
 from freefall_win.ui.prompt_bar import PromptBar
 
 out = Path(sys.argv[1])
 app = QApplication([])
+app.setFont(QFont("Segoe UI", 9))
 screen = QRect(0, 0, 1920, 1080)
 
 
@@ -58,3 +61,9 @@ shot(hud, "hud-done")
 hud.clear()
 hud.show_result("Problem", "Codex error: You have hit your usage limit. Try again at 7:58 PM.", "error")
 shot(hud, "hud-problem")
+
+for name in ("gemini", "nvidia"):
+    window = key_dialog("Key", key_question(name, "saved" if name == "nvidia" else ""))
+    window.setTextValue("made-up-key-0123456789")
+    window.show()
+    shot(window, f"key-{name}")

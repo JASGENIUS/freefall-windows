@@ -153,3 +153,44 @@ def test_with_nobody_at_the_keyboard_it_says_what_to_type_and_changes_nothing(pc
 
     assert "--speech" in capsys.readouterr().out
     assert not settings.settings_path().exists() and pc.shortcuts == 0
+
+
+# ------------------------------------------------------------------ API keys
+def test_the_check_counts_an_api_key_as_something_to_plan_with(pc, monkeypatch, capsys):
+    monkeypatch.setenv("GEMINI_API_KEY", "made-up-key-0123456789")
+
+    assert first_run.main(["--check"]) == 0
+
+    said = capsys.readouterr().out
+    assert "Gemini: API key in the Windows variable GEMINI_API_KEY" in said and "made-up-key" not in said
+
+
+def test_setup_starts_with_a_key_saved_for_freefall_but_not_with_one_that_was_just_there(pc, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "made-up-key-0123456789")
+    first_run.main(["--speech", "none"])
+    without = settings.load().planner
+    settings.settings_path().unlink()
+    first_run.api_keys.save("nvidia", "made-up-key-0123456789")
+    first_run.main(["--speech", "none"])
+
+    assert without == "codex" and settings.load().planner == "nvidia"
+
+
+def test_entering_a_key_in_a_terminal_keeps_it(pc, monkeypatch, capsys):
+    monkeypatch.setattr(first_run.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    typed = iter(["made-up-key-0123456789", "oops"])
+    monkeypatch.setattr(first_run.getpass, "getpass", lambda _question: next(typed))
+
+    assert first_run.main(["--key", "gemini"]) == 0 and first_run.main(["--key", "gemini"]) == 1
+
+    said = capsys.readouterr().out
+    assert first_run.api_keys.source("gemini") == "saved" and "people may read it" in said
+    assert "made-up-key" not in said and not settings.settings_path().exists()
+
+
+def test_an_agent_cannot_enter_a_key(pc, monkeypatch, capsys):
+    monkeypatch.setattr(first_run.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
+    monkeypatch.setattr(first_run.getpass, "getpass", lambda _question: pytest.fail("asked"))
+
+    assert first_run.main(["--key", "gemini"]) == 2
+    assert "Run this yourself" in capsys.readouterr().out

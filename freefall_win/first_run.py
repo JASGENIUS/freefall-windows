@@ -5,11 +5,13 @@ Everything it does can be done again safely. Nothing is downloaded without sayin
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import claude_engine, codex_win, gpu_speech, settings
+from . import api_keys, claude_engine, codex_win, gpu_speech, settings
+from .api_providers import API_PROVIDERS
 from .voice import SPEECH_LANGUAGE
 
 NO_SPEECH = "none"
@@ -116,13 +118,39 @@ def report_planners(found: dict[str, str | None], tell: Callable[[str], None]) -
     """Say which planners are there. Returns the one to start with, or None."""
     for name, program in found.items():
         tell(f"{settings.PLANNER_NAMES[name]}: {program or 'not found'}")
-    first = next((name for name, program in found.items() if program), None)
-    if first is None:
+    keys = {name: source for name in API_PROVIDERS if (source := api_keys.source(name))}
+    for name, source in keys.items():
+        where = "saved" if source == api_keys.SAVED else f"in the Windows variable {API_PROVIDERS[name].key_env}"
+        tell(f"{settings.PLANNER_NAMES[name]}: API key {where}")
+    # A key that only sits in Windows was put there for something else, and using it can cost money: the user picks
+    # that service in the tray menu if they want it.
+    saved = [name for name, source in keys.items() if source == api_keys.SAVED]
+    first = next((name for name, program in found.items() if program), None) or next(iter(saved), None)
+    if first is None and keys:
+        tell("To plan with one of those keys, pick the service under Planner in Freefall's tray menu.")
+    elif first is None:
         tell(
-            "Freefall needs one of these to plan with. Install Claude Code (https://claude.com/claude-code) or the "
-            "Codex CLI (https://developers.openai.com/codex/cli), sign in, and run freefall-win-setup again."
+            "Freefall needs something to plan with. Install Claude Code (https://claude.com/claude-code) or the "
+            "Codex CLI (https://developers.openai.com/codex/cli) and sign in, or add an API key: Gemini has free "
+            f"ones ({API_PROVIDERS['gemini'].key_page}), and freefall-win-setup --key gemini asks for it."
         )
     return first
+
+
+def enter_key(name: str, ask: Callable[[str], str], tell: Callable[[str], None]) -> int:
+    """Ask for an API key and keep it in Windows Credential Manager. Only for a person at a terminal."""
+    provider = API_PROVIDERS[name]
+    if sys.stdin is None or not sys.stdin.isatty():
+        tell(f"Run this yourself in a terminal, so that nobody else sees the key: freefall-win-setup --key {name}")
+        return 2
+    tell(f"{provider.terms}\nGet a key: {provider.key_page}")
+    try:
+        api_keys.save(name, ask(f"Paste your {provider.title} key (it stays invisible) and press Enter: "))
+    except api_keys.KeyProblem as exc:
+        tell(str(exc))
+        return 1
+    tell(f"Saved in Windows Credential Manager. Pick {provider.title} under Planner in Freefall's tray menu.")
+    return 0
 
 
 def check(tell: Callable[[str], None]) -> int:
@@ -132,7 +160,7 @@ def check(tell: Callable[[str], None]) -> int:
         state = "installed" if speech_installed(name) else "not installed"
         tell(f"{name}: {state}{', recommended for this PC' if name == best else ''} ({about})")
     tell(f"Settings: {settings.settings_path()} ({'there' if settings.settings_path().exists() else 'not made yet'})")
-    return 0 if planner else 1
+    return 0 if planner or any(map(api_keys.source, API_PROVIDERS)) else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,7 +170,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--check", action="store_true", help="only say what is on this PC: change and download nothing")
     parser.add_argument("--no-shortcut", action="store_true", help="leave the Start menu alone")
+    parser.add_argument("--key", choices=list(API_PROVIDERS), help="enter an API key for this service, and stop")
     args = parser.parse_args(argv)
+    if args.key:
+        return enter_key(args.key, getpass.getpass, print)
     if args.check:
         return check(print)
     new = not settings.settings_path().exists()

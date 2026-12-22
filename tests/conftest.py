@@ -1,6 +1,10 @@
 import os
+import sys
+from types import SimpleNamespace
 
 import pytest
+
+from freefall_win.api_providers import API_PROVIDERS
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # windows are drawn in memory, never on the desktop
 
@@ -17,3 +21,32 @@ def screen():
     from PySide6.QtCore import QRect
 
     return QRect(0, 0, 1920, 1080)
+
+
+@pytest.fixture(autouse=True)
+def credentials(monkeypatch):
+    """Stands in for Windows Credential Manager, by target name. No test sees the keys this PC really has."""
+    store: dict[str, str] = {}
+
+    def missing(call):
+        import pywintypes
+
+        raise pywintypes.error(1168, call, "Element not found.")
+
+    def read(target, _type, _flags):
+        return {"CredentialBlob": store[target].encode("utf-16-le")} if target in store else missing("CredRead")
+
+    def delete(target, _type, _flags):
+        return store.pop(target) if target in store else missing("CredDelete")
+
+    stand_in = SimpleNamespace(
+        CRED_TYPE_GENERIC=1,
+        CRED_PERSIST_LOCAL_MACHINE=2,
+        CredRead=read,
+        CredWrite=lambda credential, _flags: store.update({credential["TargetName"]: credential["CredentialBlob"]}),
+        CredDelete=delete,
+    )
+    monkeypatch.setitem(sys.modules, "win32cred", stand_in)
+    for provider in API_PROVIDERS.values():
+        monkeypatch.delenv(provider.key_env, raising=False)
+    return store

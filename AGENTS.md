@@ -4,7 +4,7 @@ The first part is for an agent asked to install Freefall for Windows on somebody
 
 ## Install it for someone
 
-Freefall for Windows is a tray app that uses the mouse and keyboard to do what the user says or types. Claude Code or the Codex CLI plans the steps, on the subscription the user already has. No API key is involved.
+Freefall for Windows is a tray app that uses the mouse and keyboard to do what the user says or types. Claude Code or the Codex CLI plans the steps, on a subscription the user already has. Without one, an API key from one of seven services does it.
 
 Work through the steps in order, in PowerShell. Each command may run in a new shell, so none of them relies on a variable from an earlier step. Nothing here needs administrator rights. If a step fails, look at the table at the end, and tell the user what you saw. Don't work around a refusal by the app.
 
@@ -16,7 +16,7 @@ Work through the steps in order, in PowerShell. Each command may run in a new sh
 
 **Leave these to the user:**
 
-- Signing in to Claude Code or Codex. Never ask for a password, a key or a token.
+- Signing in to Claude Code or Codex, and entering an API key. Never ask for a password, a key or a token, and don't read one from the PC.
 - The two questions the app asks: where pictures of the screen may go (before the first request), and whether it may use the mouse and keyboard (Act mode). Don't answer them, and don't get around them by editing `settings.json`.
 - Turning on Act mode or Always listening.
 
@@ -27,7 +27,7 @@ Work through the steps in order, in PowerShell. Each command may run in a new sh
 Get-Command uv, claude, codex -ErrorAction SilentlyContinue | Select-Object Name, Source | Format-List
 ```
 
-The version must be 10.0.19041 or higher. The user needs `uv`, and at least one of `claude` and `codex`.
+The version must be 10.0.19041 or higher. The user needs `uv`, and one of `claude`, `codex` or an API key.
 
 ### 2. uv, if it is missing
 
@@ -41,7 +41,7 @@ A shell that was already open won't find `uv` yet. Put this in front of the comm
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
 ```
 
-### 3. A planner that is signed in
+### 3. Something to plan with
 
 For Claude Code. The first line matters: Freefall doesn't hand API keys on, so what counts is the sign-in underneath.
 
@@ -55,6 +55,8 @@ claude auth status
 For Codex, `codex login status` must say it is logged in using ChatGPT. If not, ask the user to run `codex login`. Codex has to be the real `codex.exe`: the npm package only gives a script, which Freefall won't run.
 
 One of the two is enough. If neither is installed, ask which one the user has a subscription for, and point them to [Claude Code](https://claude.com/claude-code) or the [Codex CLI](https://developers.openai.com/codex/cli).
+
+If they have no subscription, or would rather use an API key, go on with step 4. They enter the key themselves in step 5. The [README](README.md#planning-with-an-api-key) says what each service costs and what it does with what it gets. Tell them that part before they choose: pictures of their screen go to that service, and with a free Gemini key or an NVIDIA key they may be used to improve its products.
 
 ### 4. Install Freefall
 
@@ -72,7 +74,7 @@ See what setup finds. This changes nothing:
 & (Join-Path (uv tool dir --bin) 'freefall-win-setup.exe') --check
 ```
 
-It lists the planners, and says which speech model suits this PC and whether it is already there. Ask the user which one they want:
+It lists the planners and any API keys (where they are, never the key itself), and says which speech model suits this PC and whether it is already there. Ask the user which one they want:
 
 - `whisper:turbo-gpu`: a 1.6 GB download. The most accurate, for a graphics card with 4 GB or more.
 - `whisper:small`: a 250 MB download. Runs on any PC.
@@ -85,6 +87,14 @@ Then run setup with their choice. `recommended` takes the one setup named. The d
 ```
 
 It ends with `Done.` Every file it downloads is checked against a known hash. Running it again is safe.
+
+If the user wants to plan with an API key, ask them to run this in a terminal of their own and paste the key there. It doesn't work from yours, on purpose. The names are `gemini`, `openrouter`, `nvidia`, `openai`, `anthropic`, `deepseek` and `vercel`.
+
+```powershell
+& (Join-Path (uv tool dir --bin) 'freefall-win-setup.exe') --key gemini
+```
+
+They can also do it later in the tray menu, under **API keys**. Either way they pick the service under **Planner** in the same menu.
 
 ### 6. Check it
 
@@ -138,7 +148,8 @@ Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech mod
 - The tests use stand-ins for the screen, mouse, keyboard and microphone. Keep it that way: a test must never touch the real ones.
 - A test must not depend on how fast the PC is. `HandTimer` in `tests/test_controller.py` shows how.
 - `README.md` says what each file does. Keep files under 800 lines.
-- `scripts/smoke_pause.py` and `scripts/smoke_steer.py` run against the real brain and touch nothing. `scripts/smoke_drive.py` moves the user's mouse: ask first.
+- `scripts/smoke_pause.py`, `scripts/smoke_steer.py` and `scripts/smoke_api.py` run against the real brain and touch nothing. `scripts/smoke_drive.py` moves the user's mouse: ask first.
 - What the user said or typed goes in `transcript.log`, and only when they turned that on. It never goes in `app.log`.
+- An API key lives in Windows Credential Manager and in the environment of the one brain that needs it. It never goes in the settings, a log, a command line or a message. Tests use made-up keys: `credentials` in `tests/conftest.py` stands in for the real store.
 - Freefall refuses to use a Claude plan as its built-in planner. Leave that refusal in place. Claude Code drives Freefall through its MCP tools instead.
 - Don't install `onnxruntime` beside `onnxruntime-directml`. They overwrite each other.

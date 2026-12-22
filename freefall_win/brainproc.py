@@ -2,7 +2,8 @@
 
 The brain is `freefall serve` on a loopback port. It is started with a fresh
 owner token, so it serves only this app, and without the user's API keys, so
-the only model that can receive the screen is the one named here.
+the only model that can receive the screen is the one named here. When that
+model needs a key, the brain gets that one key and no other.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import socket
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import protocol
@@ -43,6 +44,8 @@ class BrainSpec:
     provider: str
     decider: str = "local"
     stt: str | None = None
+    key_env: str = ""  # the variable the brain reads its one API key from
+    key: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -85,9 +88,13 @@ def without_secrets(environ: dict[str, str]) -> dict[str, str]:
     }
 
 
-def child_environment(environ: dict[str, str], owner_token: str, port: int) -> dict[str, str]:
-    """The brain's environment: the user's, minus API keys, plus the owner token."""
+def child_environment(
+    environ: dict[str, str], owner_token: str, port: int, spec: BrainSpec | None = None
+) -> dict[str, str]:
+    """The brain's environment: the user's, minus API keys, plus the owner token and the key of the chosen planner."""
     env = without_secrets(environ)
+    if spec is not None and spec.key:
+        env[spec.key_env] = spec.key
     env[OWNER_TOKEN_ENV] = owner_token
     env["FREEFALL_PORT"] = str(port)
     return env
@@ -143,7 +150,7 @@ def start(spec: BrainSpec, log_dir: Path, python: str | None = None) -> BrainHan
         with log_path.open("w", encoding="utf-8") as log:
             process = subprocess.Popen(
                 serve_command(python or python_executable(), port, spec),
-                env=child_environment(dict(os.environ), token, port),
+                env=child_environment(dict(os.environ), token, port, spec),
                 cwd=str(log_dir),
                 stdin=subprocess.DEVNULL,
                 stdout=log,

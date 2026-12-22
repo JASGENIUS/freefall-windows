@@ -1,4 +1,6 @@
-"""Upstream's brain, with the Windows checks for the Codex CLI. Run as `python -m freefall_win.brain serve ...`."""
+"""Upstream's brain, with the Windows checks for the Codex CLI and NVIDIA's models added.
+
+Run as `python -m freefall_win.brain serve ...`."""
 
 from __future__ import annotations
 
@@ -9,10 +11,11 @@ def main() -> int:
     from freefall import cli
     from freefall.providers import chatgpt
 
-    from . import codex_win
+    from . import api_brain, codex_win
 
     if sys.platform == "win32":
         codex_win.apply(chatgpt)
+    api_brain.register()
     return cli.main() or 0
 
 

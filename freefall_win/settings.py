@@ -5,23 +5,27 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import protocol
+from . import api_providers, protocol
+from .api_providers import API_PROVIDERS
 
 PLANNER_CODEX = "codex"
 PLANNER_CLAUDE = "claude"
-PLANNERS = (PLANNER_CODEX, PLANNER_CLAUDE)
+PLANS = (PLANNER_CODEX, PLANNER_CLAUDE)  # subscriptions. The other planners need an API key
+PLANNERS = (*PLANS, *API_PROVIDERS)
 PLANNER_NAMES = {PLANNER_CODEX: "ChatGPT plan", PLANNER_CLAUDE: "Claude Code"}
+PLANNER_NAMES |= {name: provider.title for name, provider in API_PROVIDERS.items()}
 # Who receives the screen with each planner, in the words shown to the user.
 PLANNER_RECIPIENTS = {
     PLANNER_CODEX: "OpenAI, through the Codex CLI signed in to your ChatGPT plan",
     PLANNER_CLAUDE: "Anthropic, through Claude Code signed in to your Claude plan",
 }
-# What the brain plans with. With Claude Code the brain's own model is the
-# offline scripted one, so the brain sends the screen to nobody.
+PLANNER_RECIPIENTS |= {name: provider.recipient for name, provider in API_PROVIDERS.items()}
+# What the brain plans with on a subscription. With Claude Code the brain's own model
+# is the offline scripted one, so the brain sends the screen to nobody.
 BRAIN_PROVIDERS = {PLANNER_CODEX: "chatgpt:", PLANNER_CLAUDE: "fake:demo"}
 
 DEFAULT_HOTKEY = "ctrl+space"
@@ -49,9 +53,21 @@ class Settings:
     listening: bool = False  # the microphone stays open and spoken requests need no shortcut
     # What a spoken request starts with while listening. Empty: everything said is a request.
     wake_word: str = DEFAULT_WAKE_WORD
+    api_models: dict[str, str] = field(default_factory=dict)  # by service, where the user picked another model
 
     def with_(self, **changes: Any) -> Settings:
         return replace(self, **changes)
+
+    @property
+    def brain_provider(self) -> str:
+        """What the brain plans with, as it names it: "gemini:gemini-4-hydrogen"."""
+        if self.planner in BRAIN_PROVIDERS:
+            return BRAIN_PROVIDERS[self.planner]
+        return f"{self.planner}:{self.api_model(self.planner)}"
+
+    def api_model(self, name: str) -> str:
+        """The model to use with this service."""
+        return self.api_models.get(name) or API_PROVIDERS[name].default_model
 
     @property
     def effective_wake_word(self) -> str:
@@ -91,6 +107,12 @@ def log_dir() -> Path:
     return Path(local) / "Freefall" / "logs" if local else data_dir() / "logs"
 
 
+def _api_models(raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    return {name: raw[name] for name in API_PROVIDERS if api_providers.is_model_name(raw.get(name))}
+
+
 def from_mapping(raw: object) -> Settings:
     """Settings from untrusted JSON: unknown or invalid values fall back to defaults."""
     defaults = Settings()
@@ -119,6 +141,7 @@ def from_mapping(raw: object) -> Settings:
         wake_word=wake_word.strip().lower()
         if isinstance(wake_word, str) and WAKE_WORD.fullmatch(wake_word)
         else defaults.wake_word,
+        api_models=_api_models(raw.get("api_models")),
     )
 
 

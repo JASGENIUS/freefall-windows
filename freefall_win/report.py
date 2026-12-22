@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass
 
-from . import events, settings
+from . import api_keys, events, settings
+from .api_providers import API_PROVIDERS
 from .events import UiEvent
 
 LOGGED_CHARS = 200
@@ -57,7 +59,21 @@ def log_line(event: UiEvent) -> str:
 
 
 def recipient_question(planner: str) -> str:
+    terms = f"\n\n{API_PROVIDERS[planner].terms}" if planner in API_PROVIDERS else ""
     return (
         f"With {settings.PLANNER_NAMES[planner]}, Freefall sends pictures of your screen and your request to "
-        f"{settings.PLANNER_RECIPIENTS[planner]}.\n\nNothing is sent until you make a request. Go ahead?"
+        f"{settings.PLANNER_RECIPIENTS[planner]}.{terms}\n\nNothing is sent until you make a request. Go ahead?"
     )
+
+
+def key_question(name: str, source: str) -> str:
+    """What is asked for an API key, and what happens to it. HTML."""
+    provider = API_PROVIDERS[name]
+    now = {
+        api_keys.SAVED: "A key is saved. Paste a new one to replace it, or leave this empty to remove it.",
+        api_keys.FROM_WINDOWS: f"Freefall can already use the key in the Windows variable {provider.key_env}. "
+        "A key you paste here is used instead.",
+    }.get(source, "Paste your key.")
+    kept = "It is kept in Windows Credential Manager on this PC."
+    link = f'<a href="{html.escape(provider.key_page)}">{html.escape(provider.key_page)}</a>'
+    return f"<p>{html.escape(provider.terms)}</p><p>Get a key: {link}</p><p>{html.escape(f'{now} {kept}')}</p>"

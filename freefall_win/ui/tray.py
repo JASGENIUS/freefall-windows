@@ -7,6 +7,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from .. import protocol, settings
+from ..api_providers import API_PROVIDERS
 from .widgets import app_icon
 
 MODE_NAMES = {protocol.MODE_DRY_RUN: "Watch (plan only)", protocol.MODE_DRIVE: "Act (mouse and keyboard)"}
@@ -18,6 +19,7 @@ class Tray(QSystemTrayIcon):
     restart_requested = Signal()
     quit_requested = Signal()
     planner_chosen = Signal(str)
+    key_requested = Signal(str)  # the service whose API key to change
     mode_chosen = Signal(str)
     display_chosen = Signal(int)
     confirmations_chosen = Signal(bool)
@@ -32,6 +34,7 @@ class Tray(QSystemTrayIcon):
         self.stop_action.triggered.connect(self.stop_requested)
         self.menu.addSeparator()
         self._planners = self._choices("Planner", settings.PLANNER_NAMES, self.planner_chosen)
+        self._keys = self._key_menu()
         self._modes = self._choices("Mode", MODE_NAMES, self.mode_chosen)
         displays = {settings.DISPLAY_ALL: "All displays", 0: "The one the pointer is on"}
         displays |= {n: f"Display {n}" for n in range(1, display_count + 1)}
@@ -58,6 +61,13 @@ class Tray(QSystemTrayIcon):
             group.addAction(action)
             submenu.addAction(action)
             actions[value] = action
+        return actions
+
+    def _key_menu(self) -> dict[str, QAction]:
+        submenu = self.menu.addMenu("API keys")
+        actions = {name: submenu.addAction(f"{provider.title}...") for name, provider in API_PROVIDERS.items()}
+        for name, action in actions.items():
+            action.triggered.connect(lambda _checked=False, n=name: self.key_requested.emit(n))
         return actions
 
     def show_settings(self, current: settings.Settings) -> None:

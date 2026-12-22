@@ -284,7 +284,7 @@ provides-extras = ["voice", "local-stt", "dev"]
 
 [[package]]
 name = "freefall-win"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "freefall" },
@@ -292,6 +292,7 @@ dependencies = [
     { name = "onnx-asr" },
     { name = "onnxruntime-directml" },
     { name = "pyside6-essentials" },
+    { name = "pywin32" },
     { name = "sounddevice" },
 ]
 
@@ -309,6 +310,7 @@ requires-dist = [
     { name = "onnx-asr", specifier = "==0.13.0" },
     { name = "onnxruntime-directml", specifier = "==1.24.4" },
     { name = "pyside6-essentials", specifier = "==6.12.1" },
+    { name = "pywin32", specifier = "==312" },
     { name = "sounddevice", specifier = "==0.5.6" },
 ]
 

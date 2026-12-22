@@ -9,16 +9,18 @@ from PySide6.QtCore import QObject, QRect, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import brainproc, events, protocol, settings, steering, voice, win32
+from . import api_keys, brainproc, events, protocol, settings, steering, voice, win32
+from .api_providers import API_PROVIDERS
 from .claude_engine import LOOKING, ClaudeHost, ClaudeRun
 from .claude_engine import SOURCE as SOURCE_CLAUDE
 from .events import UiEvent
-from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, log_line, outcome, recipient_question
+from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, key_question, log_line, outcome, recipient_question
 from .session import HELD_BACK, SessionConfig, SessionRunner, pointer_home
 from .speech_control import AUDIO, HEARD, PAUSED, VOICE_ERROR, SpeechControl, transcript
 from .ui.agent_cursor import AgentCursor, step_tag
 from .ui.hotkey import HOTKEY_ID, HotkeyFilter
 from .ui.hud import Hud
+from .ui.key_dialog import ask_key
 from .ui.listening_pill import Pills
 from .ui.prompt_bar import PromptBar
 from .ui.screens import work_area
@@ -34,6 +36,20 @@ TRANSCRIBED = frozenset(
 )
 READY = "ready"  # internal event: the brain and session are up
 RESTING = frozenset({"Listening", "Idle", "Paused"})
+NO_BRAIN = "brain"  # error code: the brain did not start
+
+
+def brain_spec(current: settings.Settings) -> brainproc.BrainSpec:
+    """What to start the brain with. Raises BrainError when the planner needs an API key and there is none."""
+    provider = API_PROVIDERS.get(current.planner)
+    if provider is None:
+        return brainproc.BrainSpec(current.brain_provider)
+    key, _source = api_keys.look_up(provider.name)
+    if not key:
+        raise brainproc.BrainError(
+            f"There is no key for {provider.title} yet. Add one under API keys in Freefall's tray menu."
+        )
+    return brainproc.BrainSpec(current.brain_provider, key_env=provider.key_env, key=key)
 
 
 class Controller(SpeechControl, QObject):
@@ -59,6 +75,7 @@ class Controller(SpeechControl, QObject):
         self._claude_host = ClaudeHost()  # keeps Claude Code open between requests
         self._generation = 0
         self._ready = False
+        self._down = ""  # why no request can go out, once starting has failed or the brain is gone
         self._speech_waits = False  # the speech model is loaded once the brain is up
         self._busy = False
         self._answer = ""
@@ -91,6 +108,7 @@ class Controller(SpeechControl, QObject):
         self.tray.restart_requested.connect(lambda: self._restart(new_brain=True))
         self.tray.quit_requested.connect(self.quit)
         self.tray.planner_chosen.connect(self._choose_planner)
+        self.tray.key_requested.connect(self._change_key)
         self.tray.mode_chosen.connect(self._choose_mode)
         self.tray.display_chosen.connect(lambda n: self._apply(self.settings.with_(display=n)))
         self.tray.confirmations_chosen.connect(self._choose_confirmations)
@@ -163,6 +181,7 @@ class Controller(SpeechControl, QObject):
         self._generation += 1
         generation = self._generation
         current = self.settings
+        self._down = ""
         self._drop_waiting()  # said for the session that is ending, in the mode it had
         if self._busy:  # the task in progress ends with its session
             self._busy = False
@@ -183,10 +202,9 @@ class Controller(SpeechControl, QObject):
         brain = self._brain
         try:
             if brain is None:
-                spec = brainproc.BrainSpec(settings.BRAIN_PROVIDERS[current.planner])
-                brain = brainproc.start(spec, settings.log_dir())
+                brain = brainproc.start(brain_spec(current), settings.log_dir())
         except brainproc.BrainError as exc:
-            self.incoming.emit(generation, UiEvent(events.ERROR, str(exc), {"code": "brain"}))
+            self.incoming.emit(generation, UiEvent(events.ERROR, str(exc), {"code": NO_BRAIN}))
             return
         acting = current.effective_mode == protocol.MODE_DRIVE
         cfg = SessionConfig(
@@ -227,11 +245,46 @@ class Controller(SpeechControl, QObject):
             self._restart(new_brain=False)
 
     def _toggle_planner(self) -> None:
-        other = settings.PLANNER_CLAUDE if self.settings.planner == settings.PLANNER_CODEX else settings.PLANNER_CODEX
-        self._choose_planner(other)
+        """On to the next one that is set up: both subscriptions, and the services with a key saved in Freefall."""
+        now = self.settings.planner
+        saved = [name for name in API_PROVIDERS if name == now or api_keys.source(name) == api_keys.SAVED]
+        ready = [*settings.PLANS, *saved]
+        self._choose_planner(ready[(ready.index(now) + 1) % len(ready)])
 
     def _choose_planner(self, planner: str) -> None:
+        if planner in API_PROVIDERS and not api_keys.source(planner):
+            self._change_key(planner, picked=True)
+            if not api_keys.source(planner):
+                self._show_settings()  # the menu ticks the planner that is still in use
+                return
         self._apply(self.settings.with_(planner=planner))
+
+    def _change_key(self, name: str, *, picked: bool = False) -> None:
+        """Ask for the key of this service and keep it. An empty answer forgets the saved one. `picked`: the user
+        chose the service as the planner, and it is about to start."""
+        source = api_keys.source(name)
+        typed = self._ask_key(name, source)
+        if typed is None or (not typed.strip() and source != api_keys.SAVED):
+            return
+        provider = API_PROVIDERS[name]
+        try:
+            if typed.strip():
+                api_keys.save(name, typed)
+            else:
+                api_keys.remove(name)
+        except api_keys.KeyProblem as exc:
+            self._notice(str(exc))
+            return
+        if self.settings.planner == name:
+            self._restart(new_brain=True)
+        if not typed.strip():
+            left = (
+                f" It still uses the one in the Windows variable {provider.key_env}." if api_keys.source(name) else ""
+            )
+            self._notice(f"Freefall has forgotten the {provider.title} key.{left}", tone="done", label="Key removed")
+        elif not picked and self.settings.planner != name:
+            use = f"To use it, pick {provider.title} under Planner in the tray menu."
+            self._notice(use, tone="done", label="Key saved")
 
     def _toggle_mode(self) -> None:
         acting = self.settings.effective_mode == protocol.MODE_DRIVE
@@ -260,6 +313,11 @@ class Controller(SpeechControl, QObject):
         box.setWindowIcon(self.tray.icon())
         return box.exec() == QMessageBox.StandardButton.Yes
 
+    def _ask_key(self, name: str, source: str) -> str | None:
+        """The key the user typed, shown as dots. None when they closed the question."""
+        self.prompt.hide()
+        return ask_key(f"{API_PROVIDERS[name].title} key", key_question(name, source))
+
     # ------------------------------------------------------------- requests
     def _screen_rect(self) -> QRect:
         return work_area(self.settings.display)
@@ -274,6 +332,9 @@ class Controller(SpeechControl, QObject):
     def submit(self, text: str) -> None:
         text = text.strip()
         if not text or self._busy:
+            return
+        if self._down:
+            self._notice(self._down)
             return
         planner = self.settings.planner
         if planner not in self.settings.accepted_planners:
@@ -363,7 +424,7 @@ class Controller(SpeechControl, QObject):
         from_claude = event.data.get("source") == SOURCE_CLAUDE
         match event.kind:
             case events.CONNECTED:
-                self._ready, self._capture_problem = True, ""
+                self._ready, self._down, self._capture_problem = True, "", ""
                 self._warm_claude()
                 if self._speech_waits:  # loading speech beside the brain made both take four seconds longer
                     self._speech_waits = False
@@ -373,7 +434,8 @@ class Controller(SpeechControl, QObject):
                     self.submit(request)
             case events.CLOSED:
                 self._ready = False
-                self._problem = self._problem or f"Freefall is disconnected. {event.text} Use Restart in the tray menu."
+                self._down = f"Freefall is disconnected. {event.text} Use Restart in the tray menu."
+                self._problem = self._problem or self._down
                 self._finish()
             case events.LABEL:
                 self._on_label(event.text, from_claude, claude_active)
@@ -412,6 +474,8 @@ class Controller(SpeechControl, QObject):
                 self._back_from_talking(event.text)
             case events.ERROR:
                 self._problem = event.text
+                if event.data.get("code") == NO_BRAIN:
+                    self._down = event.text
                 if not self._busy:
                     self._notice(event.text)
                 elif event.data.get("code") in LOCAL_ERRORS:

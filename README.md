@@ -4,7 +4,7 @@ Say or type what you want done, and it uses your PC to do it. "Open Notepad and 
 
 ![The prompt bar, the status card while it works, and the card when it is done](docs/windows.png)
 
-It runs on a subscription you already have, Claude Code or a ChatGPT plan, so it needs no API key. Requests count towards that plan's usual limits. Speech is turned into text on your own PC.
+It runs on a subscription you already have, Claude Code or a ChatGPT plan, and requests count towards that plan's usual limits. Without one, use an API key from Gemini (there are free ones), OpenRouter, NVIDIA NIM, OpenAI, Anthropic, DeepSeek or Vercel. Speech is turned into text on your own PC.
 
 This is a Windows app for [Freefall](https://github.com/walidboulanouar/freefall), the open-source screen agent. Freefall has a Mac app and an experimental Windows console version; this adds the tray app, the pointer, voice and real mouse and keyboard control on Windows. It is an independent project, not made or endorsed by the Freefall authors, OpenAI or Anthropic.
 
@@ -13,9 +13,10 @@ This is a Windows app for [Freefall](https://github.com/walidboulanouar/freefall
 ## What you need
 
 - Windows 11. Windows 10 version 2004 or later should work, but has not been tried.
-- One of these, installed and signed in:
-  - [Claude Code](https://claude.com/claude-code) with a Claude plan
-  - the [Codex CLI](https://developers.openai.com/codex/cli) with a ChatGPT plan
+- One of these to plan with:
+  - [Claude Code](https://claude.com/claude-code), signed in with a Claude plan
+  - the [Codex CLI](https://developers.openai.com/codex/cli), signed in with a ChatGPT plan
+  - [an API key](#planning-with-an-api-key)
 - [uv](https://docs.astral.sh/uv/), which installs Freefall and the right Python for it: `winget install astral-sh.uv`
 
 A graphics card with 4 GB or more makes speech faster and more accurate. It is not required.
@@ -67,12 +68,38 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 
 **Your mouse stays yours.** Freefall has its own blue pointer. Windows has only one real pointer and a click has to happen under it, so for each click yours jumps to the target for a moment and comes straight back.
 
-**It waits for you.** With Claude Code, clicking or typing in Act mode while Freefall works pauses it. Clicks on Freefall's own windows don't count. When you have left the mouse buttons and keyboard alone for a second and a half, it looks at the screen again and carries on. If you are still busy after two minutes, it stops. With a ChatGPT plan, your click or key press stops the task.
+**It waits for you.** With Claude Code, clicking or typing in Act mode while Freefall works pauses it. Clicks on Freefall's own windows don't count. When you have left the mouse buttons and keyboard alone for a second and a half, it looks at the screen again and carries on. If you are still busy after two minutes, it stops. With any other planner, your click or key press stops the task.
+
+## Planning with an API key
+
+Click the tray icon, open **API keys**, pick the service and paste your key. Then pick the same service under **Planner**. In a terminal, `freefall-win-setup --key gemini` asks for the key too.
+
+| Service | Get a key | Model it starts with | Cost, and what becomes of what you send |
+|---|---|---|---|
+| Gemini | [aistudio.google.com](https://aistudio.google.com/apikey) | `gemini-4-hydrogen` | Has free keys. With those, Google uses what you send to improve its products, and people may read it |
+| NVIDIA NIM | [build.nvidia.com](https://build.nvidia.com/settings/api-keys) | `nvidia/nemotron-3.5-super-vl-120b-a12b` | For trying models out. NVIDIA may store what you send and use it to improve its products |
+| OpenRouter | [openrouter.ai](https://openrouter.ai/settings/keys) | `anthropic/claude-haiku-5.5` | Billed to your account. Models that end in `:free` cost nothing, but whoever runs them may keep what you send |
+| OpenAI API | [platform.openai.com](https://platform.openai.com/api-keys) | `gpt-6-luna` | Billed to your account. A ChatGPT plan doesn't cover it |
+| Claude API | [platform.claude.com](https://platform.claude.com/settings/keys) | `claude-haiku-5-5` | Billed to your account. A Claude plan doesn't cover it |
+| DeepSeek | [platform.deepseek.com](https://platform.deepseek.com/api_keys) | `deepseek-flash` | Billed to your account |
+| Vercel AI | [vercel.com](https://vercel.com/docs/ai-gateway/authentication) | `anthropic/claude-haiku-5.5` | Billed to your account |
+
+What you send includes pictures of your screen. Google and NVIDIA both ask you not to send personal or confidential information on their free and trial keys, so close such things first or use another service.
+
+Freefall keeps the key in Windows Credential Manager. It isn't written to the settings or the logs, and only the service it belongs to gets it. If there is no saved key, Freefall can use one from a Windows variable such as `GEMINI_API_KEY`, but only after you pick that service. If you have pointed Freefall's brain at another address with a variable such as `FREEFALL_OPENAI_BASE_URL`, the key and the pictures go to that address.
+
+To use another model, set it in `settings.json`. It has to be one that can see pictures:
+
+```json
+"api_models": { "openrouter": "google/gemma-4-31b-it:free" }
+```
+
+API keys are new in version 0.2.0. All seven services pass a check against a stand-in for each, but not every one has been tried with a real key. If yours gives trouble, please [open an issue](https://github.com/JASGENIUS/freefall-windows/issues).
 
 ## What it sees and who gets it
 
 - Between requests, Freefall takes no pictures of your screen. It takes one each time it starts or changes mode, for its own brain on your PC. That one goes nowhere else.
-- While it works on a request, pictures of the screen and your request go to the planner you chose: Anthropic through your Claude Code, or OpenAI through your Codex CLI. Freefall asks before the first time. It sends them nowhere else.
+- While it works on a request, pictures of the screen and your request go to the planner you chose: Anthropic through your Claude Code, OpenAI through your Codex CLI, or the service whose API key you use. Freefall asks before the first time. It sends them nowhere else.
 - What you say is turned into text on your PC. With **Always listening** on, nothing you say is sent until someone says the wake word. From then until "goodbye", every sentence said in the room is a request and goes to the planner with pictures of the screen.
 - `app.log` records what kind of thing happened and when. It leaves out what you said, what was typed and what was on screen. `"transcript": true` in the settings keeps the words too, in a separate file, for finding out what went wrong.
 
@@ -99,18 +126,19 @@ With **Always listening** on:
 - Start with the wake word: "Freefall, search for movie tickets". After that, everything you say is a request until you end the conversation.
 - "Stop" stops the current task. "Goodbye" or "turn off" ends the conversation.
 - You can talk to it while it works, with Always listening or by holding Ctrl+Space. Claude Code decides what you meant. "No, make it a boat" changes the task it is on, and steps it had planned before you spoke don't run. "Then open Notepad" waits until the task is done. Up to 5 requests wait, in the order you said them. "Never mind the Notepad thing" takes one out, and "stop" ends the task and empties the queue. The card shows what it decided: `changing`, `next`, `called off` or `left out`.
-- With the ChatGPT plan, everything you say while it works waits for its turn, because that planner takes nothing in during a task. Holding Ctrl+Space stops the task there.
+- With any other planner, everything you say while it works waits for its turn, because they take nothing in during a task. Holding Ctrl+Space stops the task there.
 - Speech is set to English (`SPEECH_LANGUAGE` in `voice.py`).
 
 ## Settings
 
-The tray menu has the planner, the mode, which display to use, asking before risky steps, and always listening. The rest is in `%APPDATA%\Freefall\settings.json`; restart Freefall after changing it.
+The tray menu has the planner, the API keys, the mode, which display to use, asking before risky steps, and always listening. The rest is in `%APPDATA%\Freefall\settings.json`; restart Freefall after changing it.
 
 | Setting | Default | What it is |
 |---|---|---|
 | `hotkey` | `ctrl+space` | the shortcut |
 | `wake_word` | `freefall` | 4 to 24 letters and spaces |
 | `claude_model` | `sonnet` | the model Claude Code plans with |
+| `api_models` | none | the model for each service you have an API key for |
 | `speech_model` | set by setup | `whisper:turbo-gpu` or `whisper:small` |
 | `transcript` | `false` | keep requests, steps and answers in `transcript.log` |
 
@@ -122,6 +150,7 @@ Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 
 - **Nothing happens on Ctrl+Space.** Another program has the shortcut. Change `hotkey`, or click the tray icon.
 - **"Claude Code is not installed" or no Codex.** Run `freefall-win-setup` to see what it finds. Codex has to be the real `codex.exe`; an npm install only has a script, which Freefall won't run.
+- **"Check the key under API keys".** The service refused the key. Copy it again from the service's own page.
 - **It says another account can change Claude Code or Codex.** Freefall refuses a planner that another user on the PC could replace. Install it for your own user.
 - **It doesn't react to your voice.** Set `"transcript": true`, say a request and read `transcript.log`. No new line means the microphone heard nothing.
 
@@ -129,7 +158,7 @@ Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 
 Freefall's own brain runs as a local process. Its code is the original; when it starts, this app swaps in a Windows version of its check on who can replace the Codex program, because the original only works on Mac and Linux. The app is the brain's client: it takes the pictures, posts the input, and shows what is going on.
 
-With a ChatGPT plan, the brain plans through the Codex CLI. The brain refuses to use a Claude plan that way, and this app leaves that refusal in place. With Claude Code it works the other way round: your own signed-in `claude` does the planning and drives Freefall through its MCP tools. The app never reads your sign-in, and it doesn't pass on environment variables that are named like keys, tokens or passwords. Either way, each step goes through Freefall's safety gate.
+With an API key, the brain asks the service itself. Upstream already knows six of the seven; this app adds NVIDIA's when the brain starts. With a ChatGPT plan, the brain plans through the Codex CLI. The brain refuses to use a Claude plan that way, and this app leaves that refusal in place. With Claude Code it works the other way round: your own signed-in `claude` does the planning and drives Freefall through its MCP tools. The app never reads your sign-in, and it doesn't pass on environment variables that are named like keys, tokens or passwords. The one exception is the key of the service you picked, which only the brain gets. Either way, each step goes through Freefall's safety gate.
 
 | File | What it does |
 |---|---|
@@ -141,9 +170,11 @@ With a ChatGPT plan, the brain plans through the Codex CLI. The brain refuses to
 | `claude_engine.py` | runs Claude Code as the planner |
 | `steering.py` | what you say while it works: change the task, or wait in the queue |
 | `brain.py`, `brainproc.py` | start and stop the brain |
+| `api_providers.py`, `api_keys.py` | the services you can use a key for, and where the keys are kept |
+| `api_brain.py` | NVIDIA's models, and other additions to the brain for API keys |
 | `codex_win.py`, `trust_win.py` | who may replace the planner's program |
 | `voice.py`, `gpu_speech.py`, `name_hint.py` | microphone and speech |
-| `ui/` | prompt bar, status card, pointer, tray icon |
+| `ui/` | prompt bar, status card, pointer, tray icon, key window |
 
 ## Developing
 
@@ -156,7 +187,7 @@ uv run pytest
 uv run ruff check .
 ```
 
-The tests use stand-ins for the screen, mouse, keyboard and microphone, so they are safe to run while you work. `scripts/` has checks against a real brain; `smoke_pause.py` touches nothing, `smoke_steer.py` talks to a running task on a drawn screen (it touches nothing either, and uses a little of your Claude plan), `smoke_drive.py` moves the mouse once.
+The tests use stand-ins for the screen, mouse, keyboard and microphone, so they are safe to run while you work. `scripts/` has checks against a real brain; `smoke_pause.py` touches nothing, `smoke_api.py` checks every API key service against a stand-in on your PC, `smoke_steer.py` talks to a running task on a drawn screen (it touches nothing either, and uses a little of your Claude plan), `smoke_drive.py` moves the mouse once.
 
 ## Licence
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freefall-win"
-version = "0.1.0"
-description = "Freefall for Windows: say or type what you want done, and it uses your PC to do it. Runs on Claude Code or a ChatGPT plan."
+version = "0.2.0"
+description = "Freefall for Windows: say or type what you want done, and it uses your PC to do it. Runs on Claude Code, a ChatGPT plan or an API key."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md"]
@@ -21,6 +21,7 @@ dependencies = [
   # GitHub may pack the same commit differently one day, and installing would then fail.
   "freefall @ https://github.com/walidboulanouar/freefall/archive/67d375713405aab12cea4bc5eadab121d822af71.zip",
   "PySide6-Essentials==6.12.1",
+  "pywin32==312",
   "sounddevice==0.5.6",
   # Speech on this PC. The DirectML build of the runtime has the processor's code too, and takes the place of
   # `onnxruntime`: the two cannot be installed together, so do not add upstream's local-stt extra.
