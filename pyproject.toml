@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freefall-win"
+version = "0.1.0"
+description = "Freefall for Windows: say or type what you want done, and it uses your PC to do it. Runs on Claude Code or a ChatGPT plan."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
+requires-python = ">=3.12,<3.14"
+classifiers = [
+  "Operating System :: Microsoft :: Windows :: Windows 11",
+  "Operating System :: Microsoft :: Windows :: Windows 10",
+  "Programming Language :: Python :: 3",
+]
+# Exact pins, as upstream does: this program uses your mouse and keyboard. uv.lock pins what these need in turn.
+dependencies = [
+  # Freefall itself, unmodified, at one commit. A zip, so that installing needs no git. It has no hash because
+  # GitHub may pack the same commit differently one day, and installing would then fail.
+  "freefall @ https://github.com/walidboulanouar/freefall/archive/67d375713405aab12cea4bc5eadab121d822af71.zip",
+  "PySide6-Essentials==6.12.1",
+  "sounddevice==0.5.6",
+  # Speech on this PC. The DirectML build of the runtime has the processor's code too, and takes the place of
+  # `onnxruntime`: the two cannot be installed together, so do not add upstream's local-stt extra.
+  "onnx-asr==0.13.0",
+  "onnxruntime-directml==1.24.4",
+  "numpy==2.5.5",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-asyncio>=1.0", "ruff>=0.14"]
+
+[project.gui-scripts]
+freefall-win = "freefall_win.main:main"
+
+[project.scripts]
+freefall-win-setup = "freefall_win.first_run:main"
+
+[tool.setuptools.packages.find]
+include = ["freefall_win*"]
+
+[tool.setuptools.package-data]
+freefall_win = ["freefall.ico"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

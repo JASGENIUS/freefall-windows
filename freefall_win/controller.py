@@ -1,0 +1,489 @@
+"""Ties the brain, the session, the planners, voice and the windows together."""
+
+from __future__ import annotations
+
+import logging
+import threading
+
+from PySide6.QtCore import QObject, QRect, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from . import brainproc, events, protocol, settings, steering, voice, win32
+from .claude_engine import LOOKING, ClaudeHost, ClaudeRun
+from .claude_engine import SOURCE as SOURCE_CLAUDE
+from .events import UiEvent
+from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, log_line, outcome, recipient_question
+from .session import HELD_BACK, SessionConfig, SessionRunner, pointer_home
+from .speech_control import AUDIO, HEARD, PAUSED, VOICE_ERROR, SpeechControl, transcript
+from .ui.agent_cursor import AgentCursor, step_tag
+from .ui.hotkey import HOTKEY_ID, HotkeyFilter
+from .ui.hud import Hud
+from .ui.listening_pill import Pills
+from .ui.prompt_bar import PromptBar
+from .ui.screens import work_area
+from .ui.tray import Tray
+
+log = logging.getLogger("freefall_win")
+
+# Errors about this computer's own screen or keyboard hooks: shown, but they do not end a request.
+LOCAL_ERRORS = frozenset({"monitor"})  # problems on this PC that do not end a request
+CAPTURE_ERROR = "capture"
+TRANSCRIBED = frozenset(
+    {events.SAY, events.ENGINE, events.COMMAND, events.CONFIRM, events.BLOCKED, events.ERROR, events.STOPPED}
+)
+READY = "ready"  # internal event: the brain and session are up
+RESTING = frozenset({"Listening", "Idle", "Paused"})
+
+
+class Controller(SpeechControl, QObject):
+    incoming = Signal(int, object)  # (generation, UiEvent) from any thread
+    listened = Signal(str, object)  # (AUDIO, sound) or (WORDS, text) from the always-listening threads
+
+    def __init__(self, app: QApplication) -> None:
+        super().__init__()
+        self.app = app
+        self.settings = settings.load()
+        self.prompt = PromptBar()
+        self.hud = Hud()
+        self.cursor = AgentCursor()
+        self._pills = Pills()
+        self.pill = self._pills.all[0]
+        self.tray = Tray(len(QGuiApplication.screens()))
+        self.recorder = voice.Recorder()
+        self.listener = voice.Listener(lambda pcm: self.listened.emit(AUDIO, pcm))
+        self._set_up_speech()
+        self._brain: brainproc.BrainHandle | None = None
+        self._runner: SessionRunner | None = None
+        self._claude: ClaudeRun | None = None
+        self._claude_host = ClaudeHost()  # keeps Claude Code open between requests
+        self._generation = 0
+        self._ready = False
+        self._speech_waits = False  # the speech model is loaded once the brain is up
+        self._busy = False
+        self._answer = ""
+        self._problem = ""
+        self._stopped = False
+        self._paused = False  # the user is using the computer: the task waits for them
+        self._seen_activity = False  # the brain reacted to the current request
+        self._outcome_waits = False  # a request ended while the user was talking: its answer is shown after that
+        self._planned_only = False  # the current request's steps were planned in Watch mode, not run
+        self._capture_problem = ""  # why the screen cannot be captured right now, if it cannot
+        self._brain_resting = True
+        self._lifecycle = threading.Lock()
+        self._restarting = threading.Lock()  # one start-up at a time, so no brain is started twice or lost
+        self._closing = False
+        self._hotkey_key = 0
+        self._first_request = ""
+        self._hotkey_filter = HotkeyFilter(self._hotkey_pressed)
+        self._connect()
+
+    def _connect(self) -> None:
+        """Wire the windows, the tray and the worker threads to this object."""
+        self.incoming.connect(self._on_event)
+        self.listened.connect(self._on_listened)
+        self.prompt.submitted.connect(self.submit)
+        self.prompt.planner_toggled.connect(self._toggle_planner)
+        self.prompt.mode_toggled.connect(self._toggle_mode)
+        self.hud.confirm_answered.connect(self._answer_confirm)
+        self.tray.ask_requested.connect(self.open_prompt)
+        self.tray.stop_requested.connect(self.stop)
+        self.tray.restart_requested.connect(lambda: self._restart(new_brain=True))
+        self.tray.quit_requested.connect(self.quit)
+        self.tray.planner_chosen.connect(self._choose_planner)
+        self.tray.mode_chosen.connect(self._choose_mode)
+        self.tray.display_chosen.connect(lambda n: self._apply(self.settings.with_(display=n)))
+        self.tray.confirmations_chosen.connect(self._choose_confirmations)
+        self.tray.listening_chosen.connect(lambda on: self._apply(self.settings.with_(listening=on)))
+
+    # ------------------------------------------------------------- start and stop
+    def start(self, first_request: str = "") -> None:
+        """Show the tray icon and start the brain. `first_request` is sent once the brain is up."""
+        self._first_request = first_request.strip()
+        self._show_settings()
+        self.tray.show()
+        self._register_hotkey()
+        self._speech_waits = True
+        self._set_listening()
+        self._restart(new_brain=True)
+
+    def quit(self) -> None:
+        log.info("quit")
+        self._closing = True
+        self._generation += 1  # nothing from the old session is shown any more
+        self._hotkey_timer.stop()
+        if win32.IS_WINDOWS:
+            win32.unregister_hotkey(HOTKEY_ID)
+        self.recorder.stop()
+        self._listener_check.stop()
+        self._pill_timer.stop()
+        self._pills.hide()
+        self.listener.stop()
+        with self._restarting:  # a start-up in flight finishes first, so its brain is stopped too
+            self._shut_down(stop_brain=True)
+        self.tray.hide()
+        self.app.quit()
+
+    def _register_hotkey(self) -> None:
+        if not win32.IS_WINDOWS:
+            return
+        try:
+            modifiers, key = win32.parse_hotkey(self.settings.hotkey)
+        except ValueError as exc:
+            self._notice(f"The shortcut {self.settings.hotkey!r} is not valid: {exc}. Use the tray icon instead.")
+            return
+        self.app.installNativeEventFilter(self._hotkey_filter)
+        if win32.register_hotkey(HOTKEY_ID, modifiers, key):
+            self._hotkey_key = key
+        else:
+            self._notice(
+                f"Another program already uses {self.settings.hotkey.title()}. Click the tray icon to ask Freefall, "
+                'or change "hotkey" in settings.json.'
+            )
+
+    def _shut_down(self, *, stop_brain: bool) -> None:
+        with self._lifecycle:
+            self._ready = False
+            claude, self._claude = self._claude, None
+            runner, self._runner = self._runner, None
+            brain = self._brain
+            if stop_brain:
+                self._brain = None
+        if claude is not None:
+            claude.stop()
+        if stop_brain:
+            self._claude_host.discard()  # its tools were attached to that brain
+        if runner is not None:
+            runner.close()
+        if stop_brain and brain is not None:
+            brainproc.stop(brain)
+
+    def _restart(self, *, new_brain: bool) -> None:
+        """Start (or restart) the brain and the session on a worker thread."""
+        self._generation += 1
+        generation = self._generation
+        current = self.settings
+        self._drop_waiting()  # said for the session that is ending, in the mode it had
+        if self._busy:  # the task in progress ends with its session
+            self._busy = False
+            self.hud.hide()
+            self.cursor.hide()
+
+        def work() -> None:
+            with self._restarting:
+                if self._closing or generation != self._generation:
+                    return  # a newer restart is waiting behind this one and does the work
+                self._start_session(generation, current, new_brain)
+
+        threading.Thread(target=work, name="freefall-start", daemon=True).start()
+
+    def _start_session(self, generation: int, current: settings.Settings, new_brain: bool) -> None:
+        """Replace the session (and the brain, when asked). Called with `_restarting` held."""
+        self._shut_down(stop_brain=new_brain)
+        brain = self._brain
+        try:
+            if brain is None:
+                spec = brainproc.BrainSpec(settings.BRAIN_PROVIDERS[current.planner])
+                brain = brainproc.start(spec, settings.log_dir())
+        except brainproc.BrainError as exc:
+            self.incoming.emit(generation, UiEvent(events.ERROR, str(exc), {"code": "brain"}))
+            return
+        acting = current.effective_mode == protocol.MODE_DRIVE
+        cfg = SessionConfig(
+            brain.url,
+            brain.owner_token,
+            current.effective_mode,
+            acting,
+            current.display,
+            current.confirmations,
+            resumes=current.planner == settings.PLANNER_CLAUDE,
+        )
+        runner = SessionRunner(cfg, lambda event: self.incoming.emit(generation, event)).start()
+        with self._lifecycle:  # kept even if a newer restart is waiting: it shuts these down first
+            self._brain, self._runner = brain, runner
+
+    # ------------------------------------------------------------- settings
+    def _show_settings(self) -> None:
+        self.prompt.show_settings(self.settings)
+        self.tray.show_settings(self.settings)
+        self.hud.set_planner(settings.PLANNER_NAMES[self.settings.planner])
+
+    def _apply(self, new: settings.Settings) -> None:
+        old, self.settings = self.settings, new
+        try:
+            settings.save(new)
+        except OSError as exc:
+            self._notice(f"Settings could not be saved: {exc.strerror or exc}")
+        self._show_settings()
+        if new.listening != old.listening:
+            self._set_listening()
+        if new.planner != old.planner:
+            self._restart(new_brain=True)
+        elif (new.effective_mode, new.display, new.confirmations) != (
+            old.effective_mode,
+            old.display,
+            old.confirmations,
+        ):
+            self._restart(new_brain=False)
+
+    def _toggle_planner(self) -> None:
+        other = settings.PLANNER_CLAUDE if self.settings.planner == settings.PLANNER_CODEX else settings.PLANNER_CODEX
+        self._choose_planner(other)
+
+    def _choose_planner(self, planner: str) -> None:
+        self._apply(self.settings.with_(planner=planner))
+
+    def _toggle_mode(self) -> None:
+        acting = self.settings.effective_mode == protocol.MODE_DRIVE
+        self._choose_mode(protocol.MODE_DRY_RUN if acting else protocol.MODE_DRIVE)
+
+    def _choose_mode(self, mode: str) -> None:
+        if mode == protocol.MODE_DRIVE and not self.settings.drive_consent:
+            if not self._ask("Turn on Act mode", DRIVE_QUESTION):
+                self._show_settings()
+                return
+            self._apply(self.settings.with_(mode=mode, drive_consent=True))
+            return
+        self._apply(self.settings.with_(mode=mode))
+
+    def _choose_confirmations(self, asking: bool) -> None:
+        if not asking and not self._ask("Stop asking before risky steps", CONFIRMATIONS_QUESTION):
+            self._show_settings()
+            return
+        self._apply(self.settings.with_(confirmations=asking))
+
+    def _ask(self, title: str, question: str) -> bool:
+        self.prompt.hide()
+        box = QMessageBox(QMessageBox.Icon.Question, title, question)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        box.setWindowIcon(self.tray.icon())
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    # ------------------------------------------------------------- requests
+    def _screen_rect(self) -> QRect:
+        return work_area(self.settings.display)
+
+    def open_prompt(self) -> None:
+        if self._busy:
+            return
+        self._drop_waiting()  # the user is about to ask for something else
+        self.hud.hide()
+        self.prompt.open(self._screen_rect())
+
+    def submit(self, text: str) -> None:
+        text = text.strip()
+        if not text or self._busy:
+            return
+        planner = self.settings.planner
+        if planner not in self.settings.accepted_planners:
+            if not self._ask("Before the first request", recipient_question(planner)):
+                self.hud.hide()  # a spoken request may have left "Transcribing" up
+                return
+            self._apply(self.settings.with_(accepted_planners=(*self.settings.accepted_planners, planner)))
+            if self._busy:  # another request got in while the question was up
+                return
+        with self._lifecycle:
+            runner, brain = self._runner, self._brain
+        if not self._ready or runner is None or brain is None:
+            self._notice("Freefall is still starting. Try again in a moment.", tone="wait", label="Starting")
+            return
+        self._busy, self._answer, self._problem, self._stopped = True, "", "", False
+        self._seen_activity = self._planned_only = self._paused = self._outcome_waits = False
+        if self.settings.transcript:
+            transcript.info("request %s", text)
+        self.hud.set_screen(self._screen_rect())
+        self.hud.clear()
+        self.hud.show_busy("Thinking")
+        self.hud.show_step(text)
+        self._show_cursor()
+        if planner == settings.PLANNER_CLAUDE:
+            runner.prepare()
+            generation = self._generation
+            self._claude = ClaudeRun(
+                text,
+                brain.port,
+                settings.data_dir() / "claude",
+                lambda event: self.incoming.emit(generation, event),
+                self.settings.claude_model,
+                self._claude_host,
+                self.settings.effective_mode,
+            ).start()
+        else:
+            runner.submit(text)
+
+    def _show_cursor(self) -> None:
+        """Freefall's own pointer is on screen for the whole request."""
+        self.cursor.say("Thinking")
+        self.cursor.point_at(*pointer_home(self.settings.display))
+
+    def stop(self) -> None:
+        self._drop_waiting()
+        claude, runner = self._claude, self._runner
+        if runner is not None:
+            runner.stop_task()  # first: ending Claude Code can take seconds, and typing would go on meanwhile
+        if claude is not None and claude.running:
+            claude.stop()
+
+    def _answer_confirm(self, confirm_id: str, approved: bool) -> None:
+        if self._runner is not None:
+            self._runner.confirm(confirm_id, approved)
+        if self._busy:
+            self.hud.show_busy("Working" if approved else "Thinking")
+
+    def _notice(self, text: str, *, tone: str = "error", label: str = "Problem") -> None:
+        self.hud.set_screen(self._screen_rect())
+        self.hud.clear()
+        self.hud.show_result(label, text, tone)
+
+    def _finish(self) -> None:
+        self._busy = False
+        self.cursor.retire()
+        if self._runner is not None:
+            self._runner.return_pointer()  # a pointer left on a hover goes back to the user
+        self._outcome_waits = self._talking  # the card says "Listening": it stays up while they talk
+        if not self._outcome_waits:
+            self._show_outcome()
+        self._next_in_line()
+
+    def _show_outcome(self) -> None:
+        self._outcome_waits = False
+        result = outcome(self._answer, self._problem or self._capture_problem, self._stopped, self._planned_only)
+        self.hud.show_result(result.label, result.text, result.tone)
+
+    # ------------------------------------------------------------- events
+    def _on_event(self, generation: int, event: UiEvent) -> None:
+        if generation != self._generation:
+            return
+        if event.kind != events.POINTER:
+            log.info("%s", log_line(event))
+        if self.settings.transcript and event.kind in TRANSCRIBED:
+            transcript.info("%s %s", event.kind, event.text)
+        claude_active = self._claude is not None and self._claude.running
+        from_claude = event.data.get("source") == SOURCE_CLAUDE
+        match event.kind:
+            case events.CONNECTED:
+                self._ready, self._capture_problem = True, ""
+                self._warm_claude()
+                if self._speech_waits:  # loading speech beside the brain made both take four seconds longer
+                    self._speech_waits = False
+                    voice.warm(self.settings.speech_model)
+                request, self._first_request = self._first_request, ""
+                if request:
+                    self.submit(request)
+            case events.CLOSED:
+                self._ready = False
+                self._problem = self._problem or f"Freefall is disconnected. {event.text} Use Restart in the tray menu."
+                self._finish()
+            case events.LABEL:
+                self._on_label(event.text, from_claude, claude_active)
+            case events.SAY:
+                self._answer = event.text
+            case events.TASK:
+                self._seen_activity = True
+                notes = event.data.get("notes") or []
+                if event.data.get("state") == "done" and not self._answer and isinstance(notes, list) and notes:
+                    self._answer = str(notes[-1])
+            case events.COMMAND:
+                self._on_command(event)
+            case events.ENGINE:
+                if self._busy:
+                    self.hud.show_step(event.text)
+                    if event.text == LOOKING:
+                        self.cursor.say("Looking")
+            case events.TAKEN_IN:
+                self._meanwhile.was_read(event.data["number"])
+                if not self._meanwhile.unread and self._runner is not None:
+                    self._runner.hold_steps(False)
+            case events.DECIDED:
+                self._show_said(self._meanwhile.decide(steering.Decision(event.text, event.data["number"])))
+            case events.CONFIRM:
+                self.hud.show_confirm(str(event.data.get("confirm_id")), event.text, event.data.get("countdown_s", 0))
+            case events.BLOCKED:
+                self._problem = event.text
+            case events.ERROR if event.data.get("code") == CAPTURE_ERROR:
+                self._capture_problem = event.text  # the session keeps retrying: only a request needs to hear of it
+            case events.CAPTURE_BACK:
+                self._capture_problem = ""
+            case events.POINTER:
+                if self._busy:
+                    self.cursor.point_at(float(event.data["x"]), float(event.data["y"]))
+            case events.ERROR if event.data.get("code") == VOICE_ERROR:
+                self._back_from_talking(event.text)
+            case events.ERROR:
+                self._problem = event.text
+                if not self._busy:
+                    self._notice(event.text)
+                elif event.data.get("code") in LOCAL_ERRORS:
+                    pass  # shown when the request ends
+                elif self._brain_resting and not claude_active:
+                    self._finish()  # refused before any work started: no resting label will follow
+                else:
+                    self._seen_activity = True
+            case events.PAUSED | events.RESUMED:
+                self._show_paused(event.kind == events.PAUSED, event.text)
+            case events.STOPPED:
+                if not self._stopped:  # the first one says why; ending Claude Code only adds "Stopped."
+                    self._stopped, self._problem = True, event.text
+                    self._drop_waiting()  # what is said after the stop is a new request
+                self._paused = False
+                if claude_active:
+                    self._claude.stop()
+            case _ if event.kind == HEARD:
+                self._on_talked(event.text)
+
+    def _show_paused(self, paused: bool, why: str) -> None:
+        self._paused = paused and self._busy
+        # A question stays up while the user does something else, and so does "Listening" while they talk.
+        if not self._busy or self.hud.asking or self._talking:
+            return
+        self.hud.show_busy(PAUSED if paused else "Working")
+        self.cursor.say(PAUSED if paused else "Looking")
+        if paused:
+            self.hud.show_step(why)
+
+    def _warm_claude(self) -> None:
+        """Start Claude Code ahead of the first request, once the user has agreed to that planner."""
+        current, brain = self.settings, self._brain
+        if (
+            brain is None
+            or current.planner != settings.PLANNER_CLAUDE
+            or current.planner not in current.accepted_planners
+        ):
+            return
+        self._claude_host.warm(brain.port, settings.data_dir() / "claude", current.claude_model)
+
+    def _on_label(self, label: str, from_claude: bool, claude_active: bool) -> None:
+        resting = label in RESTING
+        if not from_claude:
+            self._brain_resting = resting
+        if not self._busy:
+            return
+        if not resting:
+            self._seen_activity = True
+            if label != "Waiting for you" and (self.hud.asking or not self._talking):
+                self.hud.show_busy(PAUSED if self._paused else label)
+            return
+        if from_claude:
+            self._finish()
+            return
+        # With Claude Code planning, the brain rests between Claude's steps: only
+        # Claude Code's own end finishes the task. With the brain's own planner,
+        # a resting label ends the task once the brain has reacted to it; one
+        # that was already on its way when the request went out does not.
+        brain_plans = not claude_active and self.settings.planner != settings.PLANNER_CLAUDE
+        if brain_plans and self._seen_activity:
+            self._finish()
+
+    def _on_command(self, event: UiEvent) -> None:
+        if not self._busy:
+            return
+        error = event.data.get("error")
+        self._planned_only = self._planned_only or bool(event.data.get("dry_run"))
+        tag = step_tag(event.text)
+        if tag:
+            self.cursor.say(tag)
+        if error == HELD_BACK:
+            return  # the card shows what the user said instead
+        prefix = "plan: " if event.data.get("dry_run") else ""
+        self.hud.show_step(f"{prefix}{event.text}" if error is None else f"not run: {event.text} ({error})")

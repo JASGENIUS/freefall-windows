@@ -1,0 +1,142 @@
+# For AI agents
+
+The first part is for an agent asked to install Freefall for Windows on somebody's PC. The second is for an agent working on this code.
+
+## Install it for someone
+
+Freefall for Windows is a tray app that uses the mouse and keyboard to do what the user says or types. Claude Code or the Codex CLI plans the steps, on the subscription the user already has. No API key is involved.
+
+Work through the steps in order, in PowerShell. Each command may run in a new shell, so none of them relies on a variable from an earlier step. Nothing here needs administrator rights. If a step fails, look at the table at the end, and tell the user what you saw. Don't work around a refusal by the app.
+
+**Ask the user before you:**
+
+- install uv, Claude Code or the Codex CLI, if they are missing
+- download the speech model (250 MB or 1.6 GB, step 5)
+- quit a Freefall that is already running, or replace one that is already installed
+
+**Leave these to the user:**
+
+- Signing in to Claude Code or Codex. Never ask for a password, a key or a token.
+- The two questions the app asks: where pictures of the screen may go (before the first request), and whether it may use the mouse and keyboard (Act mode). Don't answer them, and don't get around them by editing `settings.json`.
+- Turning on Act mode or Always listening.
+
+### 1. Look at what is there
+
+```powershell
+[Environment]::OSVersion.Version.ToString()
+Get-Command uv, claude, codex -ErrorAction SilentlyContinue | Select-Object Name, Source | Format-List
+```
+
+The version must be 10.0.19041 or higher. The user needs `uv`, and at least one of `claude` and `codex`.
+
+### 2. uv, if it is missing
+
+```powershell
+winget install --id astral-sh.uv --exact --accept-package-agreements --accept-source-agreements
+```
+
+A shell that was already open won't find `uv` yet. Put this in front of the commands below if so:
+
+```powershell
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+```
+
+### 3. A planner that is signed in
+
+For Claude Code. The first line matters: Freefall doesn't hand API keys on, so what counts is the sign-in underneath.
+
+```powershell
+$env:ANTHROPIC_API_KEY = $null
+claude auth status
+```
+
+`loggedIn` must be true and `authMethod` must be `claude.ai`. If not, ask the user to run `claude auth login` themselves.
+
+For Codex, `codex login status` must say it is logged in using ChatGPT. If not, ask the user to run `codex login`. Codex has to be the real `codex.exe`: the npm package only gives a script, which Freefall won't run.
+
+One of the two is enough. If neither is installed, ask which one the user has a subscription for, and point them to [Claude Code](https://claude.com/claude-code) or the [Codex CLI](https://developers.openai.com/codex/cli).
+
+### 4. Install Freefall
+
+```powershell
+uv tool install --python 3.13 "freefall-win @ https://github.com/JASGENIUS/freefall-windows/archive/refs/heads/main.zip"
+```
+
+This takes from ten seconds to a few minutes and ends with `Installed 2 executables: freefall-win, freefall-win-setup`. If it says `freefall-win` is already installed, ask the user whether to update it. For that they quit Freefall from its tray icon, and you run the same command with `--reinstall` after `install`.
+
+### 5. Set it up
+
+See what setup finds. This changes nothing:
+
+```powershell
+& (Join-Path (uv tool dir --bin) 'freefall-win-setup.exe') --check
+```
+
+It lists the planners, and says which speech model suits this PC and whether it is already there. Ask the user which one they want:
+
+- `whisper:turbo-gpu`: a 1.6 GB download. The most accurate, for a graphics card with 4 GB or more.
+- `whisper:small`: a 250 MB download. Runs on any PC.
+- `none`: typing only.
+
+Then run setup with their choice. `recommended` takes the one setup named. The download can take several minutes, so give the command a long time limit or run it in the background.
+
+```powershell
+& (Join-Path (uv tool dir --bin) 'freefall-win-setup.exe') --speech recommended
+```
+
+It ends with `Done.` Every file it downloads is checked against a known hash. Running it again is safe.
+
+### 6. Check it
+
+```powershell
+& (Join-Path (uv tool dir --bin) 'freefall-win-setup.exe') --check
+Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Freefall for Windows.lnk"
+```
+
+The chosen model must say `installed`, the settings must be `there`, and the second command must print `True`.
+
+### 7. Hand it over
+
+Tell the user what you installed, and this:
+
+- Open **Freefall for Windows** from the Start menu. It lives next to the clock.
+- Tap Ctrl+Space to type a request, or hold it to talk.
+- It starts in Watch mode, which shows each step and touches nothing. Act mode, in the tray menu, uses the real mouse and keyboard.
+- Press Esc twice to stop it at any time.
+
+Don't send it requests yourself. It would use the computer while the user is on it.
+
+### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `uv` is not recognized | Use the `$env:Path` line from step 2, or a new shell |
+| `Access is denied` or a file in use, while installing | Freefall is running. Ask the user to quit it from its tray icon |
+| `Claude Code: not found` though `claude` works | Install Claude Code for this Windows user, then run step 5 again |
+| `ChatGPT plan: not found` though `codex` works | It is probably the npm script. The real `codex.exe` is needed |
+| `Nobody answered. Say which with --speech` | You left out `--speech` |
+| `The speech model was not installed` | The reason follows it. Usually the connection: run step 5 again |
+| The app says another account can change the planner | The planner is installed where other Windows users can write. Install it for this user |
+
+The log is `%LOCALAPPDATA%\Freefall\logs\app.log`. It holds no requests and no screen contents.
+
+### Remove it
+
+After the user has quit Freefall:
+
+```powershell
+uv tool uninstall freefall-win
+Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Freefall for Windows.lnk"
+```
+
+Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech models (`%USERPROFILE%\.freefall\models`) stay. Ask before deleting them.
+
+## Work on the code
+
+- Set up with `uv sync --python 3.13`. Before you call something done, run `uv run pytest -q`, `uv run ruff check .` and `uv run ruff format --check .`
+- The tests use stand-ins for the screen, mouse, keyboard and microphone. Keep it that way: a test must never touch the real ones.
+- `README.md` says what each file does. Keep files under 800 lines.
+- `scripts/smoke_pause.py` and `scripts/smoke_steer.py` run against the real brain and touch nothing. `scripts/smoke_drive.py` moves the user's mouse: ask first.
+- What the user said or typed goes in `transcript.log`, and only when they turned that on. It never goes in `app.log`.
+- Freefall refuses to use a Claude plan as its built-in planner. Leave that refusal in place. Claude Code drives Freefall through its MCP tools instead.
+- Don't install `onnxruntime` beside `onnxruntime-directml`. They overwrite each other.

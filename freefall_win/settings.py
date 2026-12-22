@@ -1,0 +1,138 @@
+"""The user's choices, kept in %APPDATA%\\Freefall\\settings.json."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from . import protocol
+
+PLANNER_CODEX = "codex"
+PLANNER_CLAUDE = "claude"
+PLANNERS = (PLANNER_CODEX, PLANNER_CLAUDE)
+PLANNER_NAMES = {PLANNER_CODEX: "ChatGPT plan", PLANNER_CLAUDE: "Claude Code"}
+# Who receives the screen with each planner, in the words shown to the user.
+PLANNER_RECIPIENTS = {
+    PLANNER_CODEX: "OpenAI, through the Codex CLI signed in to your ChatGPT plan",
+    PLANNER_CLAUDE: "Anthropic, through Claude Code signed in to your Claude plan",
+}
+# What the brain plans with. With Claude Code the brain's own model is the
+# offline scripted one, so the brain sends the screen to nobody.
+BRAIN_PROVIDERS = {PLANNER_CODEX: "chatgpt:", PLANNER_CLAUDE: "fake:demo"}
+
+DEFAULT_HOTKEY = "ctrl+space"
+DEFAULT_SPEECH_MODEL = "whisper:small"
+DEFAULT_CLAUDE_MODEL = "sonnet"
+DEFAULT_WAKE_WORD = "freefall"
+DISPLAY_ALL = -1  # every display at once
+MAX_DISPLAY = 16
+WAKE_WORD = re.compile(r"|[A-Za-z][A-Za-z ]{2,22}[A-Za-z]")  # empty, or 4 to 24 letters and spaces
+MODEL_NAME = re.compile(r"[A-Za-z0-9._:\-\[\]]{1,64}")
+
+
+@dataclass(frozen=True)
+class Settings:
+    planner: str = PLANNER_CODEX
+    mode: str = protocol.MODE_DRY_RUN
+    display: int = 0  # 0: the display the pointer is on; N: the Nth display; -1: all of them
+    hotkey: str = DEFAULT_HOTKEY
+    drive_consent: bool = False  # the user agreed to real mouse and keyboard input
+    accepted_planners: tuple[str, ...] = ()  # planners whose recipient the user agreed to
+    speech_model: str = DEFAULT_SPEECH_MODEL
+    claude_model: str = DEFAULT_CLAUDE_MODEL
+    confirmations: bool = True  # the safety gate asks before steps it finds risky
+    transcript: bool = False  # keep requests, steps and answers in a local file, for finding out what went wrong
+    listening: bool = False  # the microphone stays open and spoken requests need no shortcut
+    # What a spoken request starts with while listening. Empty: everything said is a request.
+    wake_word: str = DEFAULT_WAKE_WORD
+
+    def with_(self, **changes: Any) -> Settings:
+        return replace(self, **changes)
+
+    @property
+    def effective_wake_word(self) -> str:
+        """Always listening without a wake word is for Watch mode only: with the
+        real mouse and keyboard, a sentence from a video or another person in
+        the room must not become a task."""
+        if not self.wake_word and self.effective_mode == protocol.MODE_DRIVE:
+            return DEFAULT_WAKE_WORD
+        return self.wake_word
+
+    @property
+    def effective_mode(self) -> str:
+        """Drive only with consent; otherwise the safe default."""
+        if self.mode == protocol.MODE_DRIVE and self.drive_consent:
+            return protocol.MODE_DRIVE
+        return protocol.MODE_DRY_RUN
+
+
+def data_dir() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(base) / "Freefall"
+
+
+def settings_path() -> Path:
+    return data_dir() / "settings.json"
+
+
+def is_model_name(text: object) -> bool:
+    """A model name as Claude Code takes it ("sonnet", "claude-opus-5-5", "opus[1m]").
+    Nothing else may reach its command line."""
+    return isinstance(text, str) and MODEL_NAME.fullmatch(text) is not None
+
+
+def log_dir() -> Path:
+    """Logs stay on this computer: the local, not the roaming, application folder."""
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) / "Freefall" / "logs" if local else data_dir() / "logs"
+
+
+def from_mapping(raw: object) -> Settings:
+    """Settings from untrusted JSON: unknown or invalid values fall back to defaults."""
+    defaults = Settings()
+    if not isinstance(raw, dict):
+        return defaults
+    planner = raw.get("planner")
+    mode = raw.get("mode")
+    display = raw.get("display")
+    accepted = raw.get("accepted_planners")
+    hotkey = raw.get("hotkey")
+    speech = raw.get("speech_model")
+    claude_model = raw.get("claude_model")
+    wake_word = raw.get("wake_word")
+    return Settings(
+        planner=planner if planner in PLANNERS else defaults.planner,
+        mode=mode if mode in protocol.MODES else defaults.mode,
+        display=display if type(display) is int and DISPLAY_ALL <= display <= MAX_DISPLAY else defaults.display,
+        hotkey=hotkey if isinstance(hotkey, str) and hotkey.strip() else defaults.hotkey,
+        drive_consent=raw.get("drive_consent") is True,
+        accepted_planners=tuple(p for p in accepted if p in PLANNERS) if isinstance(accepted, list) else (),
+        speech_model=speech if isinstance(speech, str) and speech.strip() else defaults.speech_model,
+        claude_model=claude_model if is_model_name(claude_model) else defaults.claude_model,
+        confirmations=raw.get("confirmations") is not False,
+        transcript=raw.get("transcript") is True,
+        listening=raw.get("listening") is True,
+        wake_word=wake_word.strip().lower()
+        if isinstance(wake_word, str) and WAKE_WORD.fullmatch(wake_word)
+        else defaults.wake_word,
+    )
+
+
+def load(path: Path | None = None) -> Settings:
+    path = path or settings_path()
+    try:
+        return from_mapping(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):  # not there, not JSON, or not UTF-8 after an edit by hand
+        return Settings()
+
+
+def save(settings: Settings, path: Path | None = None) -> None:
+    path = path or settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
+    os.replace(temporary, path)

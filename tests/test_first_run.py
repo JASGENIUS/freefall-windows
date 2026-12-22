@@ -1,0 +1,155 @@
+"""Setting up on a new PC. Nothing here downloads, and the real settings and Start menu are never touched."""
+
+import types
+
+import pytest
+
+from freefall_win import first_run, gpu_speech, settings
+
+BIG, SMALL = gpu_speech.SPEC, gpu_speech.SPARE
+
+
+@pytest.fixture
+def pc(monkeypatch, tmp_path):
+    """A PC with a settings folder of its own, no planner, no graphics card."""
+    pc = types.SimpleNamespace(planners={"claude": None, "codex": None}, downloaded=[], fails=None, shortcuts=0)
+
+    def install(name, _tell):
+        if pc.fails:
+            raise pc.fails
+        pc.downloaded.append(name)
+
+    def shortcut():
+        pc.shortcuts += 1
+        return tmp_path / first_run.SHORTCUT
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(first_run, "planners", lambda: pc.planners)
+    monkeypatch.setattr(first_run, "install_speech", install)
+    monkeypatch.setattr(first_run, "add_shortcut", shortcut)
+    monkeypatch.setattr(first_run, "speech_installed", lambda name: name in pc.downloaded)
+    monkeypatch.setattr(first_run, "recommended_speech", lambda: SMALL)
+    return pc
+
+
+def test_a_new_pc_starts_with_the_planner_it_has(pc):
+    pc.planners = {"claude": r"C:\claude.exe", "codex": None}
+
+    assert first_run.main(["--speech", SMALL]) == 0
+
+    chosen = settings.load()
+    assert (chosen.planner, chosen.speech_model) == ("claude", SMALL) and pc.downloaded == [SMALL]
+    assert chosen.mode == "dry-run" and chosen.drive_consent is False and pc.shortcuts == 1
+
+
+def test_running_it_again_keeps_what_the_user_chose(pc):
+    pc.planners = {"claude": r"C:\claude.exe", "codex": None}
+    settings.save(settings.Settings(planner="codex", hotkey="ctrl+alt+f", speech_model=BIG))
+
+    first_run.main(["--speech", "none", "--no-shortcut"])
+
+    chosen = settings.load()
+    assert (chosen.planner, chosen.hotkey, chosen.speech_model) == ("codex", "ctrl+alt+f", BIG)
+    assert pc.downloaded == [] and pc.shortcuts == 0
+
+
+def test_no_planner_says_what_to_install(pc, capsys):
+    first_run.main(["--speech", "none"])
+
+    said = capsys.readouterr().out
+    assert "Claude Code: not found" in said and "https://claude.com/claude-code" in said
+
+
+def test_a_failed_download_is_said_and_leaves_the_settings_alone(pc, capsys):
+    from freefall.audio.local_speech import LocalSpeechError
+
+    pc.fails = LocalSpeechError("Check your connection and try again.")
+
+    assert first_run.main(["--speech", BIG]) == 1
+    assert "Check your connection" in capsys.readouterr().out and not settings.settings_path().exists()
+
+
+@pytest.mark.parametrize(
+    ("card", "directml", "best"),
+    [(8 * 1024**3, True, BIG), (8 * 1024**3, False, SMALL), (2 * 1024**3, True, SMALL), (0, True, SMALL)],
+)
+def test_the_big_speech_model_is_for_a_big_enough_card(monkeypatch, card, directml, best):
+    monkeypatch.setattr(first_run, "card_bytes", lambda: card)
+    monkeypatch.setattr(first_run.gpu_speech, "card_available", lambda: directml)
+
+    assert first_run.recommended_speech() == best
+
+
+@pytest.mark.parametrize(("typed", "chosen"), [([""], SMALL), (["2"], BIG), (["9", "x", "3"], "none")])
+def test_choosing_the_speech_model(monkeypatch, typed, chosen):
+    monkeypatch.setattr(first_run, "recommended_speech", lambda: SMALL)
+    answers, said = iter(typed), []
+
+    assert first_run.choose_speech(lambda _question: next(answers), said.append) == chosen
+    assert "250 MB" in said[1] and "(recommended)" in said[1] and "1.6 GB" in said[2]
+
+
+def test_a_model_that_is_there_is_not_downloaded_again(monkeypatch):
+    from freefall.audio import local_speech
+
+    monkeypatch.setattr(local_speech, "installed", lambda _name: True)
+    monkeypatch.setattr(local_speech, "install", lambda *_a: pytest.fail("downloaded"))
+    said = []
+
+    first_run.install_speech(SMALL, said.append)
+
+    assert said == [f"{SMALL} is already here."]
+
+
+def test_a_download_says_how_far_it_is(monkeypatch):
+    from freefall.audio import local_speech
+
+    monkeypatch.setattr(local_speech, "installed", lambda _name: False)
+    monkeypatch.setattr(local_speech, "install", lambda _n, progress: [progress(k / 100) for k in range(101)])
+    said = []
+
+    first_run.install_speech(SMALL, said.append)
+
+    assert len(said) == 22 and said[-1] == "  100%"
+
+
+def test_the_shortcut_opens_the_app(tmp_path):
+    from win32com.client import Dispatch
+
+    link = first_run.add_shortcut(tmp_path)
+
+    made = Dispatch("WScript.Shell").CreateShortcut(str(link))
+    assert made.TargetPath.endswith("freefall-win.exe") and made.IconLocation.split(",")[0].endswith("freefall.ico")
+
+
+# ------------------------------------------------------------------ run by an agent
+def test_an_agent_can_look_without_changing_anything(pc, capsys):
+    pc.planners = {"claude": r"C:\claude.exe", "codex": None}
+
+    assert first_run.main(["--check"]) == 0
+
+    said = capsys.readouterr().out
+    assert r"C:\claude.exe" in said and f"{SMALL}: not installed, recommended for this PC" in said
+    assert not settings.settings_path().exists() and pc.downloaded == [] and pc.shortcuts == 0
+
+
+def test_the_check_fails_without_a_planner(pc):
+    assert first_run.main(["--check"]) == 1
+
+
+def test_an_agent_can_take_the_recommended_model(pc):
+    assert first_run.main(["--speech", "recommended"]) == 0
+
+    assert pc.downloaded == [SMALL] and settings.load().speech_model == SMALL
+
+
+def test_with_nobody_at_the_keyboard_it_says_what_to_type_and_changes_nothing(pc, monkeypatch, capsys):
+    def nobody(_question):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", nobody)
+
+    assert first_run.main([]) == 2
+
+    assert "--speech" in capsys.readouterr().out
+    assert not settings.settings_path().exists() and pc.shortcuts == 0
