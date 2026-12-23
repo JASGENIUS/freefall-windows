@@ -34,7 +34,8 @@ ABOUT_PLANS = {
 }
 CLAUDE_MODELS = tuple(Model(name, f"Claude {name.title()}") for name in ("sonnet", "opus", "haiku", "fable"))
 SUGGESTED = "Suggested"
-ROW_HEIGHT = 28
+ROW_HEIGHT = 30
+PAGE_TITLE = 28  # pixels
 TITLE_WIDTH = 270  # the rest of a row is for the name the service uses
 NAME = Qt.ItemDataRole.UserRole
 
@@ -47,9 +48,9 @@ def soft(text: str = "") -> QLabel:
     return label
 
 
-def heading(text: str = "", points: float = 11.5) -> QLabel:
+def heading(text: str = "", pixels: float = 16) -> QLabel:
     label = QLabel(text)
-    label.setFont(theme.ui_font(points, QFont.Weight.DemiBold))
+    label.setFont(theme.title_font(pixels))
     return label
 
 
@@ -61,6 +62,8 @@ class PlannerPage(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setObjectName("page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.planner = settings.PLANNER_CLAUDE
         self._current = settings.Settings()
         self._lists: dict[str, tuple[Model, ...]] = {}  # what the services said since Freefall was started
@@ -68,7 +71,7 @@ class PlannerPage(QWidget):
         self._asked = 0  # a new key makes the answer to an older question worthless
         self._waiting = ""
 
-        self.title = heading(points=16)
+        self.title = heading(pixels=PAGE_TITLE)
         self.about = soft()
         self.key_title = heading("API key")
         self.key_row = self._build_key_row()
@@ -77,6 +80,7 @@ class PlannerPage(QWidget):
         self.models = self._build_models()
         self.note = soft()
         self.use_button = QPushButton()
+        self.use_button.setObjectName("primary")
         self.use_button.clicked.connect(self._use)
         self._lay_out()
         self._listed.connect(self._on_listed)
@@ -127,7 +131,7 @@ class PlannerPage(QWidget):
         footer.addWidget(self.note, 1)
         footer.addWidget(self.use_button, 0, Qt.AlignmentFlag.AlignBottom)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setContentsMargins(32, 22, 32, 22)
         layout.setSpacing(8)
         layout.addWidget(self.title)
         layout.addWidget(self.about)
@@ -285,7 +289,7 @@ class PlannerPage(QWidget):
     def _add_title(self, text: str) -> None:
         item = QTreeWidgetItem([text, ""])
         item.setFlags(Qt.ItemFlag.NoItemFlags)  # not a model: it cannot be picked
-        item.setFont(0, theme.ui_font(9, QFont.Weight.DemiBold))
+        item.setFont(0, theme.text_font(12, QFont.Weight.DemiBold))
         item.setSizeHint(0, QSize(0, ROW_HEIGHT))
         self.models.addTopLevelItem(item)
         item.setFirstColumnSpanned(True)

@@ -1,12 +1,12 @@
 """The settings window: a list on the left, and the page for what is picked there on the right.
 
-An ordinary window with Windows' own controls. It changes nothing itself: it says what the user picked, and the
+A blue rail with the pages, and the open one is a white tab that runs on into its page. It changes nothing itself: it says what the user picked, and the
 controller shows the settings again once they are changed."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QScrollArea, QStackedWidget, QWidget
 
 from .. import settings, win32
@@ -15,15 +15,36 @@ from .general_page import GeneralPage
 from .planner_page import PlannerPage
 from .widgets import app_icon
 
-SIZE = (800, 620)
-LIST_WIDTH = 190
+SIZE = (820, 660)
+RAIL_WIDTH = 200
+ROW_HEIGHT = 34
+DOT = 8
 GENERAL = "general"
 PAGE = Qt.ItemDataRole.UserRole
+
+
+def _dot(in_use: bool) -> QIcon:
+    """A dot before the planner in use, and as much room before the others."""
+    icon = QIcon()
+    for mode, colour in ((QIcon.Mode.Normal, theme.WHITE), (QIcon.Mode.Selected, theme.BLUE)):
+        pixmap = QPixmap(4 * DOT, 4 * DOT)  # drawn large, for sharp screens
+        pixmap.fill(Qt.GlobalColor.transparent)
+        if in_use:
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(colour))
+            painter.drawEllipse(pixmap.rect())
+            painter.end()
+        icon.addPixmap(pixmap, mode)
+    return icon
 
 
 class SettingsWindow(QWidget):
     def __init__(self, display_count: int) -> None:
         super().__init__()
+        self.setObjectName("sheet")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle("Freefall settings")
         self.setWindowIcon(app_icon())
         self.resize(*SIZE)
@@ -32,13 +53,18 @@ class SettingsWindow(QWidget):
         self.planner = PlannerPage()
         self.pages = QListWidget()
         self.pages.setAccessibleName("Pages")
-        self.pages.setFixedWidth(LIST_WIDTH)
+        self.pages.setObjectName("rail")
+        self.pages.setFixedWidth(RAIL_WIDTH)
+        self.pages.setFont(theme.text_font(14))
+        self.pages.setIconSize(QSize(DOT, DOT))
         for page, name in ((GENERAL, "General"), ("", "Planner"), *settings.PLANNER_NAMES.items()):
             item = QListWidgetItem(name)
             item.setData(PAGE, page)
+            item.setSizeHint(QSize(0, ROW_HEIGHT))
+            item.setIcon(_dot(in_use=False))
             if not page:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)  # a title over the planners
-                item.setFont(theme.ui_font(9, QFont.Weight.DemiBold))
+                item.setFont(theme.text_font(12, QFont.Weight.DemiBold))
             self.pages.addItem(item)
         self.pages.currentItemChanged.connect(lambda *_: self._show_page())
         scroll = QScrollArea()  # for a small screen, or large text
@@ -49,7 +75,7 @@ class SettingsWindow(QWidget):
         self.stack.addWidget(scroll)
         self.stack.addWidget(self.planner)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 0, 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.pages)
         layout.addWidget(self.stack, 1)
@@ -83,9 +109,9 @@ class SettingsWindow(QWidget):
         for index in range(self.pages.count()):  # the planner in use stands out
             item = self.pages.item(index)
             if item.data(PAGE):
-                font = item.font()
-                font.setBold(item.data(PAGE) == current.planner)
-                item.setFont(font)
+                in_use = item.data(PAGE) == current.planner
+                item.setFont(theme.text_font(14, QFont.Weight.Bold if in_use else QFont.Weight.Normal))
+                item.setIcon(_dot(in_use))
         if self.isVisible():
             self._show_page()
 

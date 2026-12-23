@@ -227,8 +227,9 @@ def _tool_event(name: str, tool_input: Any) -> UiEvent | None:
     if tool == "freefall_observe":
         return UiEvent(events.ENGINE, LOOKING)
     if tool == "freefall_act":
-        lines = tool_input.get("lines", []) if isinstance(tool_input, dict) else []
-        return UiEvent(events.ENGINE, _shorten("; ".join(str(line) for line in lines)) or "Acting")
+        given = tool_input.get("lines") if isinstance(tool_input, dict) else None
+        lines = tuple(str(line) for line in given) if isinstance(given, list) else ()
+        return UiEvent(events.ENGINE, _shorten("; ".join(lines)) or "Acting", {"lines": lines})
     if tool == "freefall_decide":
         return UiEvent(events.ENGINE, "Checking the screen")
     if tool == "freefall_stop":

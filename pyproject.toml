@@ -88,7 +88,7 @@ include = ["freefall_win*"]
 version = { attr = "freefall_win.__version__" }
 
 [tool.setuptools.package-data]
-freefall_win = ["freefall.ico"]
+freefall_win = ["freefall.ico", "ui/art/*.svg"]
 
 [tool.ruff]
 line-length = 120

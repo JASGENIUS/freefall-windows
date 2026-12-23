@@ -21,6 +21,7 @@ from __future__ import annotations
 import functools
 import importlib.metadata
 import logging
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -37,6 +38,7 @@ REPO = "onnx-community/whisper-large-v3-turbo"
 REVISION = "360ebcde2559d60bb474678be3c1de9ef347d01a"
 VARIANT = "fp16"
 PROVIDER = "DmlExecutionProvider"
+CARD_THREADS = 1  # of the processor. The card does the work, and more made a sentence no faster
 RUNTIMES = ("onnxruntime", "onnxruntime-directml")  # either one is the speech runtime
 NO_CARD = (
     "Speech on the graphics card needs the onnxruntime-directml package in place of onnxruntime. "
@@ -112,34 +114,44 @@ def _check_on_the_card(model: Any) -> None:
         log.warning("speech: cannot tell whether the model is on the graphics card")
 
 
-def _on_the_card(upstream: Any, base: type, language: str) -> type:
-    """Upstream's model class, loading this one model onto the graphics card."""
+def _session_options(onnxruntime: Any, threads: int) -> Any:
+    """How the runtime runs a model. Left alone it starts a thread per core for each part of the model, and they spin
+    at full speed between two bits of work and for seconds after. On a 20-thread laptop that was 137 threads and 55 s of
+    processor time at each start, and slowed the whole PC. Without the spinning the models load and answer no slower."""
+    options = onnxruntime.SessionOptions()
+    options.log_severity_level = 3
+    options.intra_op_num_threads = threads
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return options
 
-    class CardModel(base):  # type: ignore[misc, valid-type]
+
+def _quiet_model(upstream: Any, base: type, language: str) -> type:
+    """Upstream's model class, which leaves the processor alone while it waits and knows the graphics card.
+    Everything else about loading a model is as upstream does it."""
+
+    class QuietModel(base):  # type: ignore[misc, valid-type]
         def __init__(self, spec: str) -> None:
-            if spec != SPEC:
-                super().__init__(spec)
-                return
             import numpy
             import onnx_asr
             import onnxruntime
 
-            entry = upstream.MODELS[spec]
-            options = onnxruntime.SessionOptions()
-            options.log_severity_level = 3
+            entry, on_card = upstream.MODELS[spec], spec == SPEC
+            threads = CARD_THREADS if on_card else min(upstream.THREADS, os.cpu_count() or 1)
+            spoken = language if on_card else entry.languages and upstream.language(entry.languages)
             self.np, self.spec = numpy, spec
-            self.options = {"language": language}
+            self.options = {"language": spoken} if spoken else {}
             self.asr = onnx_asr.load_model(
                 entry.kind,
                 str(upstream.model_dir(spec)),
                 quantization=entry.variant,
-                sess_options=options,
-                providers=[PROVIDER, "CPUExecutionProvider"],
+                sess_options=_session_options(onnxruntime, threads),
+                providers=[PROVIDER, "CPUExecutionProvider"] if on_card else ["CPUExecutionProvider"],
             )
-            _check_on_the_card(self.asr)
-            name_hint.add_to(getattr(self.asr, "asr", None))
+            if on_card:
+                _check_on_the_card(self.asr)
+                name_hint.add_to(getattr(self.asr, "asr", None))
 
-    return CardModel
+    return QuietModel
 
 
 def register(upstream: Any, language: str) -> None:
@@ -165,7 +177,7 @@ def _register(upstream: Any, language: str) -> None:
         return NOT_DOWNLOADED if runs and not upstream.installed(spec) else why
 
     upstream.problem = problem
-    upstream.Model = _on_the_card(upstream, upstream.Model, language)
+    upstream.Model = _quiet_model(upstream, upstream.Model, language)
     upstream._freefall_win_card = True
 
 

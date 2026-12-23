@@ -12,7 +12,7 @@ from freefall.types import DisplayGeometry
 from PIL import Image, ImageDraw
 
 from freefall_win import screen
-from freefall_win.screen import ScreenWatch, wait_for_screen
+from freefall_win.screen import PlannerCall, ScreenWatch, Step, wait_for_screen
 
 DESK = DisplayGeometry(0, 0, 0, 3840, 1216, 1.0)
 SIZE = (2560, 811)
@@ -148,17 +148,18 @@ def test_stopping_does_not_wait_for_a_request(watch):
 
 
 # ------------------------------------------------------------------ waits
-def timed(ms, changes=(), *, stopped=lambda: False) -> tuple[bool, float]:
+def timed(ms, changes=(), *, stopped=lambda: False, step="press", last=True) -> tuple[bool, float]:
     """Wait `ms` while the screen changes at those seconds. Returns (ran to its end or settled, seconds)."""
     clock = SimpleNamespace(now=time.monotonic)
     seen = SimpleNamespace(changed_at=None)
+    before = Step(step, clock.now()) if step else None
 
     async def main():
         loop = asyncio.get_running_loop()
         for at in changes:
             loop.call_later(at, lambda: setattr(seen, "changed_at", clock.now()))
         began = time.monotonic()
-        done = await wait_for_screen(ms, seen, clock, stopped)
+        done = await wait_for_screen(ms, seen, clock, stopped, before=before, is_last=lambda: last)
         return done, time.monotonic() - began
 
     return asyncio.run(main())
@@ -168,6 +169,7 @@ def timed(ms, changes=(), *, stopped=lambda: False) -> tuple[bool, float]:
 def quick(monkeypatch):
     monkeypatch.setattr(screen, "OWN_EFFECT_S", 0.1)
     monkeypatch.setattr(screen, "STILL_S", 0.1)
+    monkeypatch.setattr(screen, "OWN_STILL_S", 0.3)
     monkeypatch.setattr(screen, "WAIT_POLL_S", 0.01)
 
 
@@ -179,6 +181,29 @@ def test_a_long_wait_ends_soon_after_the_screen_has_changed_and_come_to_rest(qui
 
 def test_what_the_step_itself_changed_does_not_end_the_wait(quick):
     assert timed(1000, [0.02, 0.08])[1] >= 0.99
+
+
+def test_a_wait_that_ends_the_steps_is_over_once_the_click_before_it_has_shown_and_settled(quick):
+    done, seconds = timed(3000, [0.05], step="click")
+
+    assert done and 0.3 <= seconds < 0.8
+
+
+@pytest.mark.parametrize(("step", "last"), [("click", False), ("press", True), ("double", True)])
+def test_it_runs_on_when_more_steps_follow_or_the_step_may_have_started_something_slow(quick, step, last):
+    assert timed(1000, [0.05], step=step, last=last)[1] >= 0.99
+
+
+def test_a_wait_with_no_step_before_it_ends_at_the_first_change_that_settles(quick):
+    assert timed(1000, [0.05], step=None)[1] < 0.6
+
+
+def test_but_not_when_more_steps_follow_the_change_may_be_left_over_from_the_call_before(quick):
+    assert timed(1000, [0.05], step=None, last=False)[1] >= 0.99
+
+
+def test_a_click_that_shows_nothing_leaves_the_wait_its_full_time(quick):
+    assert timed(1000, step="click")[1] >= 0.99
 
 
 def test_a_wait_lasts_its_full_time_when_nothing_happens_or_nothing_settles(quick):
@@ -207,3 +232,53 @@ def test_a_stop_that_arrives_just_as_it_starts_waiting_is_not_lost(watch):
     woken.set()
 
     assert until(lambda: not w.watcher._thread.is_alive())
+
+
+# ------------------------------------------------------------------ which line is the last of a call
+CLICK, WAIT, TYPE = "click 1 1", "wait 3000", 'type "a"'
+
+
+def last_lines(*happened):
+    """What the call says after each line that starts. A tuple is a call being announced."""
+    call, said = PlannerCall(), []
+    for what in happened:
+        if isinstance(what, tuple):
+            call.announce(what)
+        else:
+            call.started(what)
+            said.append(call.at_last_line)
+    return said
+
+
+def test_only_the_last_line_of_an_announced_call_is_the_last():
+    assert last_lines((CLICK, WAIT, TYPE), CLICK, WAIT, TYPE) == [False, False, True]
+    assert last_lines(CLICK, WAIT) == [False, False]  # nobody said what is in it
+
+
+def test_a_call_that_begins_like_the_one_before_it_has_not_ended_when_its_news_comes_late():
+    assert last_lines((CLICK, WAIT), CLICK, WAIT, CLICK, WAIT, (CLICK, WAIT, TYPE), TYPE) == [
+        *(False, True),
+        *(False, False, True),
+    ]
+
+
+def test_the_same_call_twice_ends_twice():
+    assert last_lines((CLICK, WAIT), CLICK, WAIT, (CLICK, WAIT), CLICK, WAIT) == [False, True, False, True]
+
+
+def test_the_news_of_a_call_may_come_while_its_last_line_runs():
+    call = PlannerCall()
+    call.started(CLICK)
+    call.started(WAIT)
+    before = call.at_last_line
+    call.announce((CLICK, WAIT))
+
+    assert (before, call.at_last_line) == (False, True)
+
+
+def test_a_call_that_was_broken_off_does_not_confuse_the_next_one():
+    assert last_lines((CLICK, WAIT, TYPE), CLICK, (TYPE, WAIT), TYPE, WAIT) == [False, False, True]
+
+
+def test_an_empty_call_has_no_last_line():
+    assert last_lines((), CLICK, ()) == [False]

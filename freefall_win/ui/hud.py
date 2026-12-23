@@ -7,13 +7,15 @@ a click aimed at something underneath can never land on one of its buttons.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, Signal
+import re
+
+from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .. import win32
 from . import theme
-from .widgets import FloatingPanel, Orb
+from .widgets import FloatingPanel, StepMarks
 
 HIDE_BASE_MS = 5000
 HIDE_PER_CHAR_MS = 55
@@ -21,13 +23,28 @@ HIDE_MAX_MS = 30000
 COUNTDOWN_TICK_MS = 1000
 MAX_BODY_CHARS = 900
 MAX_SUMMARY_CHARS = 300
+BREAK_HERE = "\u200b"  # takes no room, and a line may end there
 STOP_HINT = "Esc twice to stop"
-BODY_WIDTH = theme.HUD_WIDTH - 34  # the panel's side margins and border
+TALK_HINT = "Let go when you have said it."
+QUESTION = "Allow this step?"
+WORKING = "Working"  # the brain's word for any step: the step's own name says more
+PAUSED = "Paused"  # the user is using the computer: it is their turn
+SIDE = 20
+BODY_WIDTH = theme.HUD_WIDTH - 2 * SIDE
 
 
 def hide_delay_ms(text: str) -> int:
     """How long a finished card stays: longer for a longer answer."""
     return min(HIDE_MAX_MS, HIDE_BASE_MS + HIDE_PER_CHAR_MS * len(text))
+
+
+def _label(font: QFont, name: str = "") -> QLabel:
+    """Text from the planner or the brain is shown as written, never as markup."""
+    label = QLabel()
+    label.setObjectName(name)
+    label.setFont(font)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    return label
 
 
 class Hud(FloatingPanel):
@@ -37,66 +54,30 @@ class Hud(FloatingPanel):
         super().__init__(theme.HUD_WIDTH, takes_focus=False)
         self._confirm_id: str | None = None
         self._seconds_left = 0
-        self._screen_rect = None
-
-        self.orb = Orb()
-        self.state = QLabel("Idle")
-        self.state.setFont(theme.ui_font(11.5, QFont.Weight.DemiBold))
-        self.planner = QLabel()
-        self.planner.setObjectName("soft")
-        self.planner.setFont(theme.ui_font(9.5))
-        # A hint, not a button: while the planner acts the card passes clicks through.
-        self.stop_hint = QLabel(STOP_HINT)
-        self.stop_hint.setObjectName("soft")
-        self.stop_hint.setFont(theme.ui_font(9.5))
+        self._screen_rect: QRect | None = None
         self._busy = False
+        self._hinting = False  # the line under the title says how to talk
+        self._action = ""
 
-        header = QHBoxLayout()
-        header.setSpacing(10)
-        header.addWidget(self.orb)
-        header.addWidget(self.state)
-        header.addStretch(1)
-        header.addWidget(self.planner)
-        header.addWidget(self.stop_hint)
-
-        self.step = QLabel()
-        self.step.setObjectName("soft")
-        self.step.setFont(theme.mono_font(9.5))
-        # Text from the planner or the brain is shown as written, never as markup.
-        self.step.setTextFormat(Qt.TextFormat.PlainText)
-        self.state.setTextFormat(Qt.TextFormat.PlainText)
-        self.planner.setTextFormat(Qt.TextFormat.PlainText)
-        self.body = QLabel()
-        self.body.setFont(theme.ui_font(11))
+        self.state = _label(theme.title_font(20))
+        self.step = _label(theme.text_font(13), "soft")
+        self.body = _label(theme.text_font(14))
         self.body.setWordWrap(True)
         self.body.setFixedWidth(BODY_WIDTH)  # a fixed width makes a wrapped label's height exact
-        self.body.setTextFormat(Qt.TextFormat.PlainText)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-
-        self.allow_button = QPushButton("Allow")
-        self.allow_button.setObjectName("primary")
-        self.deny_button = QPushButton("Don't allow")
-        self.countdown = QLabel()
-        self.countdown.setObjectName("soft")
-        self.countdown.setFont(theme.ui_font(9.5))
-        self.allow_button.clicked.connect(lambda: self._answer(True))
-        self.deny_button.clicked.connect(lambda: self._answer(False))
-        self.confirm_row = QWidget()
-        buttons = QHBoxLayout(self.confirm_row)
-        buttons.setContentsMargins(0, 2, 0, 0)
-        buttons.setSpacing(8)
-        buttons.addWidget(self.allow_button)
-        buttons.addWidget(self.deny_button)
-        buttons.addStretch(1)
-        buttons.addWidget(self.countdown)
+        self.marks = StepMarks()
+        # A hint, not a button: while the planner acts the card passes clicks through.
+        self.stop_hint = _label(theme.text_font(12.5, QFont.Weight.Medium), "soft")
+        self.stop_hint.setText(STOP_HINT)
 
         layout = QVBoxLayout(self.panel)
-        layout.setContentsMargins(18, 14, 14, 14)
-        layout.setSpacing(8)
-        layout.addLayout(header)
+        layout.setContentsMargins(SIDE, 12, SIDE, 14)
+        layout.setSpacing(4)
+        layout.addWidget(self.state)
         layout.addWidget(self.step)
         layout.addWidget(self.body)
-        layout.addWidget(self.confirm_row)
+        layout.addWidget(self._build_work_row())
+        layout.addWidget(self._build_confirm_row())
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
@@ -106,16 +87,44 @@ class Hud(FloatingPanel):
         self._countdown_timer.timeout.connect(self._tick)
         self.clear()
 
+    def _build_work_row(self) -> QWidget:
+        self.work_row = QWidget()
+        row = QHBoxLayout(self.work_row)
+        row.setContentsMargins(0, 4, 0, 0)
+        row.setSpacing(16)
+        row.addWidget(self.marks, 1)
+        row.addWidget(self.stop_hint)
+        return self.work_row
+
+    def _build_confirm_row(self) -> QWidget:
+        self.allow_button = QPushButton("Allow")
+        self.allow_button.setObjectName("solid")
+        self.deny_button = QPushButton("Don't allow")
+        for button, approved in ((self.allow_button, True), (self.deny_button, False)):
+            button.setFont(theme.text_font(13.5, QFont.Weight.DemiBold))
+            button.setFixedHeight(theme.BUTTON_HEIGHT)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _checked=False, answer=approved: self._answer(answer))
+        self.countdown = _label(theme.title_font(20))
+        self.confirm_row = QWidget()
+        row = QHBoxLayout(self.confirm_row)
+        row.setContentsMargins(0, 10, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.allow_button)
+        row.addWidget(self.deny_button)
+        row.addStretch(1)
+        row.addWidget(self.countdown)
+        return self.confirm_row
+
     # ------------------------------------------------------------- content
     def clear(self) -> None:
+        self._action, self._hinting = "", False
+        self.marks.set_steps(0)
         self.step.clear()
         self.step.hide()
         self.body.clear()
         self.body.hide()
         self._end_confirm()
-
-    def set_planner(self, name: str) -> None:
-        self.planner.setText(name)
 
     @property
     def asking(self) -> bool:
@@ -126,22 +135,36 @@ class Hud(FloatingPanel):
         """The planner is thinking or acting: mouse input passes through the card."""
         self._hide_timer.stop()
         self._end_confirm()
-        self.state.setText(label)
-        self.orb.set_tone("busy", pulsing=True)
+        self.state.setText(self._action if label == WORKING and self._action else label)
+        self._wear(theme.YOUR_TURN if label == PAUSED else theme.AT_WORK)
         self._set_busy(True)
+        if self._hinting:
+            self._hinting = False
+            self.step.clear()
+        self.step.setVisible(bool(self.step.text()))  # a question was in its place
         self._present(click_through=True)
+
+    def show_action(self, words: str, steps: int) -> None:
+        """What it is doing right now, and how many steps it has done."""
+        self.marks.set_steps(steps)
+        if words:
+            self._action = words
+            if self._busy:
+                self.state.setText(words)
 
     def show_listening(self) -> None:
         self._hide_timer.stop()
         self.clear()
         self.state.setText("Listening")
-        self.orb.set_tone("busy", pulsing=True)
+        self._wear(theme.AT_WORK)
         self._set_busy(False)
+        self.show_step(TALK_HINT)
+        self._hinting = True
         self._present(click_through=True)
 
     def show_step(self, line: str) -> None:
         metrics = QFontMetrics(self.step.font())
-        self.step.setText(metrics.elidedText(line, Qt.TextElideMode.ElideRight, theme.HUD_WIDTH - 40))
+        self.step.setText(metrics.elidedText(line, Qt.TextElideMode.ElideRight, BODY_WIDTH))
         self.step.show()
         self._relayout()
 
@@ -149,7 +172,7 @@ class Hud(FloatingPanel):
         """The task is over: show the answer and let the card be clicked again."""
         self._end_confirm()
         self.state.setText(label)
-        self.orb.set_tone(tone, pulsing=False)
+        self._wear(theme.TONES[tone])
         self._set_busy(False)
         self.step.hide()
         if text:
@@ -163,10 +186,11 @@ class Hud(FloatingPanel):
         self._hide_timer.stop()
         self._confirm_id = confirm_id
         self._seconds_left = max(0, int(seconds))
-        self.state.setText("Waiting for you")
-        self.orb.set_tone("wait", pulsing=True)
+        self.state.setText(QUESTION)
+        self._wear(theme.YOUR_TURN)
         self._set_busy(False)
-        self.body.setText(f"Allow this step?\n{summary[:MAX_SUMMARY_CHARS]}")
+        self.step.hide()
+        self.body.setText(self._to_agree_to(summary))
         self.body.show()
         self.confirm_row.show()
         self._show_countdown()
@@ -175,10 +199,21 @@ class Hud(FloatingPanel):
         self._present(click_through=False)
 
     # ------------------------------------------------------------- internals
+    def _to_agree_to(self, summary: str) -> str:
+        """The step in question, with nothing running off the card. Qt only breaks lines between words, and a path
+        or a link is one word."""
+        if len(summary) > MAX_SUMMARY_CHARS:
+            summary = f"{summary[:MAX_SUMMARY_CHARS].rstrip()} ..."
+        width_of = self.body.fontMetrics().horizontalAdvance
+        return re.sub(r"\S+", lambda w: BREAK_HERE.join(w[0]) if width_of(w[0]) > BODY_WIDTH else w[0], summary)
+
+    def _wear(self, cloth: theme.Cloth) -> None:
+        self.set_cloth(cloth)
+        self.marks.set_ink(cloth.ink)
+
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
-        self.stop_hint.setVisible(busy)
-        self.planner.setVisible(not busy)
+        self.work_row.setVisible(busy)
 
     def _answer(self, approved: bool) -> None:
         confirm_id = self._confirm_id
@@ -188,6 +223,8 @@ class Hud(FloatingPanel):
             self.confirm_answered.emit(confirm_id, approved)
 
     def _end_confirm(self) -> None:
+        if self._confirm_id is not None:
+            self.body.hide()  # the question itself
         self._confirm_id = None
         self._countdown_timer.stop()
         self.confirm_row.hide()
@@ -202,7 +239,7 @@ class Hud(FloatingPanel):
     def _show_countdown(self) -> None:
         self.countdown.setText(f"{self._seconds_left} s" if self._seconds_left > 0 else "")
 
-    def set_screen(self, screen_rect) -> None:
+    def set_screen(self, screen_rect: QRect) -> None:
         self._screen_rect = screen_rect
 
     def _relayout(self) -> None:
@@ -213,7 +250,7 @@ class Hud(FloatingPanel):
         self._relayout()
         if not self.isVisible():
             self.show()
-        self._relayout()
+            self._relayout()  # a window that was never shown ignores the first move
         if win32.IS_WINDOWS:
             win32.set_click_through(int(self.winId()), click_through)
 

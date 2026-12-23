@@ -75,6 +75,18 @@ def test_the_chips_show_the_planner_and_mode_and_ask_to_switch(bar):
     assert "mouse and keyboard" in prompt.field.toolTip() and toggles == ["planner", "mode"]
 
 
+def test_what_is_typed_gets_the_planners_place(bar, screen):
+    prompt, _, _ = bar
+    prompt.open(screen)
+
+    empty = prompt.planner_chip.isHidden()
+    prompt.field.setText("Sort my downloads by date and open the newest one")
+    typing = prompt.planner_chip.isHidden(), prompt.mode_chip.isHidden()
+    prompt.field.clear()
+
+    assert (empty, typing, prompt.planner_chip.isHidden()) == (False, (True, False), False)
+
+
 def test_watch_mode_says_it_only_plans(bar):
     prompt, _, _ = bar
 

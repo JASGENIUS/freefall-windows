@@ -13,6 +13,7 @@ import contextlib
 import functools
 import threading
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,7 +34,7 @@ from websockets.exceptions import ConnectionClosed
 from . import CLIENT_NAME, events, pause, pointer_loan, protocol, win32
 from .events import EventSink, UiEvent
 from .pointer_loan import BORROWING_VERBS, PointerLoan
-from .screen import LONG_WAIT_MS, ScreenWatch, wait_for_screen
+from .screen import LONG_WAIT_MS, PlannerCall, ScreenWatch, Step, wait_for_screen
 
 CAPTURE_FPS = 4.0
 CAPTURE_FPS_ALL = 3.0  # grabbing the whole desktop costs about twice as much
@@ -49,7 +50,7 @@ CAPTURE_RETRY_MAX_S = 10.0
 CAPTURE_RETRY_DOUBLINGS = 4
 CAPTURE_STOPPED = "Screen capture stopped. Freefall keeps trying to get it back."
 BLIND = "Freefall cannot see the screen right now. It may be locked or asleep. Try again once it is back."
-POINTER_LEAD_S = 0.14  # in Act mode the pointer overlay gets this long to reach a target before the click
+POINTER_LEAD_S = 0.09  # in Act mode the pointer overlay gets this long to reach a target before the click
 HANDSHAKE_TIMEOUT_S = 10.0
 BRAIN_WAITS_S = 30  # upstream's limit for one line; a paused line has to be answered before it
 MAX_MESSAGE_BYTES = 8 << 20
@@ -195,6 +196,8 @@ class Session:
         self._frames: deque[Frame] = deque(maxlen=FRAME_BACKLOG)
         self._frame_ready = asyncio.Event()
         self._commands: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._call = PlannerCall()
+        self._before: Step | None = None  # what ran right before this line. None after a wait
         self._acting = False
         self._posting = False  # a line is going out as real input right now
         # After a stop, lines are refused until the brain has taken the stop in
@@ -469,6 +472,7 @@ class Session:
     async def _run_command(self, wire: dict[str, Any]) -> dict[str, Any]:
         answer_by = self._loop.time() + pause.HOLD_S
         cmd_id, line = str(wire.get("cmd_id", "")), str(wire.get("line", ""))
+        self._call.started(line)
         drive = self.cfg.mode == protocol.MODE_DRIVE and wire.get("mode", self.cfg.mode) == protocol.MODE_DRIVE
         via = VIA_INPUT if drive else VIA_DRY_RUN
         seq = wire.get("frame_seq", wire.get("seq"))
@@ -510,8 +514,10 @@ class Session:
                 return "bad_command"
         except Exception as exc:  # noqa: BLE001 - a line that does not parse
             return f"{type(exc).__name__}: {exc}"
+        before = None if self._call.at_first_line else self._before  # what ended the last call has been looked at
+        self._before = None if parsed.verb == "wait" else Step(parsed.verb, self.clock.now())
         if self._can_end_early(parsed):
-            return None if await self._wait_for_screen(parsed.args["ms"]) else "stopped"
+            return None if await self._wait_for_screen(parsed.args["ms"], before) else "stopped"
         if parsed.verb == "type" and win32.typing_picks_an_icon():
             return NO_TEXT_FIELD
         if parsed.verb in BORROWING_VERBS:
@@ -530,8 +536,15 @@ class Session:
                 self._posting = False
         return result.error
 
-    async def _wait_for_screen(self, ms: int) -> bool:
-        return await wait_for_screen(ms, self._capturer, self.clock, lambda: self._killswitch.stopped, self._holding)
+    async def _wait_for_screen(self, ms: int, before: Step | None) -> bool:
+        def stopped() -> bool:
+            return self._killswitch.stopped
+
+        def is_last() -> bool:
+            return self._call.at_last_line
+
+        watch, clock = self._capturer, self.clock
+        return await wait_for_screen(ms, watch, clock, stopped, self._holding, before=before, is_last=is_last)
 
     def _can_end_early(self, cmd: Command) -> bool:
         """A long wait for something on the screen. Never while a key or button is held: its length is the point."""
@@ -651,7 +664,8 @@ class Session:
             self._rearm()  # the earlier stop is over
         if self._pause.on and not self._acting:
             self._fresh_killswitch()  # the last request ended while it was paused
-        self._held_since = None
+        self._held_since = self._before = None
+        self._call = PlannerCall()
         self._pause.clear()  # the Enter or the shortcut that sent the request is not the user stepping in
         if self._capture_failures:
             self._restart_capture()  # do not wait out the retry delay with the user watching
@@ -672,6 +686,10 @@ class Session:
 
     async def stop_task(self) -> None:
         self._stop_input("escape", "Stopped.")
+
+    async def steps_announced(self, lines: Sequence[str]) -> None:
+        """The planner's newest call has these lines. They come in one at a time, from the brain."""
+        self._call.announce(lines)
 
     async def hold_steps(self, holding: bool) -> None:
         """Run no more steps until the planner has read what the user just said. A long wait ends at once."""
@@ -760,6 +778,9 @@ class SessionRunner:
 
     def stop_task(self) -> None:
         self._call("stop_task")
+
+    def steps_announced(self, lines: Sequence[str]) -> None:
+        self._call("steps_announced", lines)
 
     def hold_steps(self, holding: bool) -> None:
         self._call("hold_steps", holding)

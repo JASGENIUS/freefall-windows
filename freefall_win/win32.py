@@ -17,6 +17,7 @@ WDA_EXCLUDEFROMCAPTURE = 0x0000_0011
 KEY_DOWN_BIT = 0x8000
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x0000_0020
+SPI_GETCLIENTAREAANIMATION = 0x1042
 
 # Left, right and middle mouse button; Shift, Ctrl, Alt and both Windows keys.
 HELD_INPUT = (0x01, 0x02, 0x04, 0x10, 0x11, 0x12, 0x5B, 0x5C)
@@ -224,6 +225,15 @@ def set_click_through(hwnd: int, on: bool) -> None:
     wanted = style | WS_EX_TRANSPARENT if on else style & ~WS_EX_TRANSPARENT
     if wanted != style:
         _user32.SetWindowLongW(hwnd, GWL_EXSTYLE, wanted)
+
+
+def animations_on() -> bool:
+    """Whether the user wants things to move: "Animation effects" in Windows' accessibility settings."""
+    if not IS_WINDOWS:
+        return True
+    on = wintypes.BOOL(True)
+    _user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(on), 0)
+    return bool(on.value)
 
 
 def hide_from_capture(hwnd: int) -> bool:

@@ -8,9 +8,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
 from .. import protocol, settings, win32
 from . import theme
-from .widgets import FloatingPanel, Orb
+from .widgets import FloatingPanel
 
-PLACEHOLDER = "Ask Freefall"
+PLACEHOLDER = "What should I do?"
 MAX_REQUEST_CHARS = 2000
 
 
@@ -29,40 +29,42 @@ class PromptBar(FloatingPanel):
         self._previous_window = 0
         self._hotkey = settings.DEFAULT_HOTKEY
 
-        self.orb = Orb()
-        self.orb.set_tone("busy", pulsing=False)
         self.field = QLineEdit()
         self.field.setPlaceholderText(PLACEHOLDER)
-        self.field.setFont(theme.ui_font(11.5))
+        self.field.setFont(theme.title_font(17, QFont.Weight.Normal))
         self.field.setMaxLength(MAX_REQUEST_CHARS)
         self.field.setAccessibleName("Request")
         self.field.returnPressed.connect(self._submit)
+        self.field.textChanged.connect(self._make_room)
 
-        self.planner_chip = self._chip("Which model plans. Click to switch.")
+        self.planner_chip = self._chip("quiet", "Which model plans. Click to switch.")
         self.planner_chip.clicked.connect(self.planner_toggled)
-        self.mode_chip = self._chip("Watch plans only. Act uses the real mouse and keyboard. Click to switch.")
+        self.mode_chip = self._chip("mode", "Watch plans only. Act uses the real mouse and keyboard. Click to switch.")
         self.mode_chip.clicked.connect(self.mode_toggled)
 
-        self.panel.setProperty("accent", "true")  # a bright edge: a small dark bar is easy to miss
         # One row: small enough to sit at the top of the screen without covering much.
         row = QHBoxLayout(self.panel)
-        row.setContentsMargins(14, 8, 10, 8)
+        row.setContentsMargins(20, 10, 16, 12)
         row.setSpacing(8)
-        row.addWidget(self.orb)
         row.addWidget(self.field, 1)
         row.addWidget(self.planner_chip)
         row.addWidget(self.mode_chip)
         self.show_settings(settings.Settings())
 
     @staticmethod
-    def _chip(tooltip: str) -> QPushButton:
+    def _chip(name: str, tooltip: str) -> QPushButton:
         chip = QPushButton()
-        chip.setObjectName("chip")
-        chip.setFont(theme.ui_font(9.5, QFont.Weight.DemiBold))
+        chip.setObjectName(name)
+        chip.setFont(theme.text_font(13, QFont.Weight.DemiBold))
+        chip.setFixedHeight(theme.CHIP_HEIGHT)
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
         chip.setToolTip(tooltip)
         chip.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         return chip
+
+    def _make_room(self, text: str) -> None:
+        """The bar is small: once there is something typed, the words get the planner's place."""
+        self.planner_chip.setVisible(not text)
 
     def show_settings(self, current: settings.Settings) -> None:
         acting = current.effective_mode == protocol.MODE_DRIVE

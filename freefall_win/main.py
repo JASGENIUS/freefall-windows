@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from . import settings, update_helper, updates
 from .controller import Controller
+from .ui import theme
 from .ui.widgets import app_icon
 
 APP_NAME = "Freefall"
@@ -67,6 +68,7 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(app_icon())
+    theme.dress(app)
 
     settings.data_dir().mkdir(parents=True, exist_ok=True)
     # Programs are looked up on PATH only, never in whatever folder this was started from.

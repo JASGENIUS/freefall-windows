@@ -15,6 +15,7 @@ from PySide6.QtGui import QGuiApplication
 
 from . import events, steering, voice, win32
 from .events import UiEvent
+from .ui.hud import PAUSED
 from .ui.listening_pill import AWAKE, HEARING, IDLE
 
 log = logging.getLogger("freefall_win")
@@ -26,7 +27,6 @@ transcript.setLevel(logging.INFO)
 VOICE_ERROR = "voice"
 HOTKEY_POLL_MS = 25
 TALK_AFTER_S = 0.30  # holding the shortcut this long starts push to talk
-PAUSED = "Paused"  # the card and the pointer say this while the user is using the computer
 HEARD = "heard"  # internal event: speech became text
 AUDIO = "audio"  # always listening: something was said
 WORDS = "words"  # always listening: what it was, as text

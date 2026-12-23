@@ -20,7 +20,7 @@ PAUSED = "paused"  # text: the user is using the computer, so the task waits for
 RESUMED = "resumed"  # they have stopped: the task carries on
 TAKEN_IN = "taken_in"  # data: number. The planner has read something said while it worked
 DECIDED = "decided"  # text: now, next or drop; data: number. What it made of it
-ENGINE = "engine"  # text: progress from an outside planner (Claude Code)
+ENGINE = "engine"  # text: progress from an outside planner (Claude Code); data: lines, when it is about to act
 POINTER = "pointer"  # data: x, y (desktop pixels) where the next step points
 CAPTURE_BACK = "capture_back"  # the screen can be captured again after an error with code "capture"
 

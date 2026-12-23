@@ -18,7 +18,7 @@ from . import theme
 HEIGHT = 62
 MAX_TAG_CHARS = 22
 HOTSPOT = 16.0  # the arrow's tip, in from the window's top-left: room for the ring around it
-GLIDE_MS = 130
+GLIDE_MS = 80
 RING_MS = 420
 LINGER_MS = 1200  # how long it stays after the task ends
 NAME = "Freefall"
@@ -26,7 +26,7 @@ VERB_TAGS = {"click": "Click", "double": "Double-click", "drag": "Drag", "scroll
 ARROW = ((0, 0), (0, 20), (5.5, 15), (9.5, 23.5), (13, 22), (9, 13.8), (15.5, 13.8))
 RING_START, RING_GROWTH = 4.0, 11.0
 TAG_OFFSET = QPointF(16, 21)
-TAG_HEIGHT, TAG_PADDING = 20.0, 8.0
+TAG_HEIGHT, TAG_PADDING, TAG_RADIUS = 21.0, 8.0, 4.0
 
 
 def step_tag(line: str) -> str | None:
@@ -54,7 +54,7 @@ class AgentCursor(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.tip: tuple[float, float] | None = None  # where the arrow points, in desktop pixels
         self.tag = NAME
-        self._font = theme.ui_font(8.5, theme.QFont.Weight.DemiBold)
+        self._font = theme.text_font(12, theme.QFont.Weight.DemiBold)
         self._fit()
         self._capture_hidden = False
         self._glide = QVariantAnimation(self)
@@ -134,23 +134,23 @@ class AgentCursor(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         tip = QPointF(HOTSPOT, HOTSPOT)
-        sky = QColor(theme.SKY)
+        blue = QColor(theme.BLUE)
         if self._ring.state() == QVariantAnimation.State.Running:
             progress = float(self._ring.currentValue())
-            ring = QColor(sky)
+            ring = QColor(blue)
             ring.setAlphaF(0.85 * (1.0 - progress))
             painter.setPen(QPen(ring, 2.0))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             radius = RING_START + RING_GROWTH * progress
             painter.drawEllipse(tip, radius, radius)
-        outline = QPen(QColor("#FFFFFF"), 1.6)
+        outline = QPen(QColor(theme.WHITE), 1.6)
         outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(outline)
-        painter.setBrush(sky)
+        painter.setBrush(blue)
         painter.drawPolygon(QPolygonF([tip + QPointF(dx, dy) for dx, dy in ARROW]))
         tag = QRectF(tip + TAG_OFFSET, QSize(int(self._tag_width()), int(TAG_HEIGHT)))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(tag, TAG_HEIGHT / 2, TAG_HEIGHT / 2)
-        painter.setPen(QColor(theme.INK))
+        painter.drawRoundedRect(tag, TAG_RADIUS, TAG_RADIUS)
+        painter.setPen(QColor(theme.WHITE))
         painter.setFont(self._font)
         painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.tag)

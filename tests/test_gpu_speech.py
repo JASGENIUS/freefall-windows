@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.metadata
+import os
 import sys
 import types
 from pathlib import Path
@@ -13,15 +14,21 @@ from freefall_win import gpu_speech
 
 
 class FakeBase:
-    """Stands in for upstream's Model: records which spec it loaded on the processor."""
+    """Stands in for upstream's Model. Its own way of loading lets the threads spin, so it must not be used."""
 
     def __init__(self, spec: str) -> None:
-        self.spec, self.loaded_by = spec, "upstream"
+        raise AssertionError(f"{spec} was loaded upstream's way")
 
 
 def fake_upstream(problems: dict[str, str] | None = None) -> types.SimpleNamespace:
     upstream = types.SimpleNamespace(
-        MODELS={"whisper:small": object()},
+        MODELS={
+            "whisper:small": types.SimpleNamespace(
+                folder="whisper-small", kind="whisper", variant="quantized", languages=("en",)
+            )
+        },
+        THREADS=4,
+        language=lambda supported: supported[0],
         LocalModel=lambda *fields: types.SimpleNamespace(
             folder=fields[0],
             repo=fields[1],
@@ -124,33 +131,68 @@ def test_a_missing_model_is_explained_without_upstreams_command(card, monkeypatc
     assert upstream.problem("whisper:small") == "not downloaded"
 
 
-def test_other_models_still_load_the_way_upstream_loads_them():
-    upstream = fake_upstream()
-    gpu_speech.register(upstream, "en")
+class FakeOptions:
+    """What the app sets of the runtime's own options."""
 
-    assert upstream.Model("whisper:small").loaded_by == "upstream"
+    def __init__(self) -> None:
+        self.intra_op_num_threads, self.log_severity_level, self.entries = 0, 2, {}
+
+    def add_session_config_entry(self, name: str, value: str) -> None:
+        self.entries[name] = value
 
 
-def test_the_card_model_is_loaded_onto_the_card_in_the_set_language(monkeypatch):
-    upstream = fake_upstream()
-    gpu_speech.register(upstream, "en")
-    loads: list[tuple] = []
+@pytest.fixture
+def loads(monkeypatch) -> list[dict]:
+    """What the speech library was asked to load, and how."""
+    asked: list[dict] = []
 
     def load_model(kind, folder, **how):
-        loads.append((kind, folder, how["quantization"], how["providers"]))
+        asked.append({"kind": kind, "folder": folder, **how})
         return "the model"
 
     monkeypatch.setitem(sys.modules, "onnx_asr", types.SimpleNamespace(load_model=load_model))
-    monkeypatch.setitem(
-        sys.modules, "onnxruntime", types.SimpleNamespace(SessionOptions=lambda: types.SimpleNamespace())
-    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", types.SimpleNamespace(SessionOptions=FakeOptions))
+    return asked
+
+
+def test_the_card_model_is_loaded_onto_the_card_in_the_set_language(loads):
+    upstream = fake_upstream()
+    gpu_speech.register(upstream, "en")
 
     model = upstream.Model(gpu_speech.SPEC)
 
-    assert loads == [
-        ("whisper", str(Path("models") / gpu_speech.FOLDER), "fp16", [gpu_speech.PROVIDER, "CPUExecutionProvider"])
-    ]
+    (load,) = loads
+    assert (load["kind"], load["quantization"]) == ("whisper", "fp16")
+    assert load["folder"] == str(Path("models") / gpu_speech.FOLDER)
+    assert load["providers"] == [gpu_speech.PROVIDER, "CPUExecutionProvider"]
     assert (model.asr, model.spec, model.options) == ("the model", gpu_speech.SPEC, {"language": "en"})
+
+
+def test_other_models_load_as_upstream_loads_them(loads):
+    upstream = fake_upstream()
+    gpu_speech.register(upstream, "en")
+
+    model = upstream.Model("whisper:small")
+
+    (load,) = loads
+    assert (load["kind"], load["quantization"], load["providers"]) == ("whisper", "quantized", ["CPUExecutionProvider"])
+    assert load["sess_options"].intra_op_num_threads == min(upstream.THREADS, os.cpu_count() or 1)
+    assert (model.asr, model.spec, model.options) == ("the model", "whisper:small", {"language": "en"})
+
+
+@pytest.mark.parametrize("spec", [gpu_speech.SPEC, "whisper:small"])
+def test_no_speech_model_keeps_the_processor_busy_while_it_waits(loads, spec):
+    """Left alone, the runtime starts a thread per core for each part of the model, and they spin between two bits of
+    work: 137 threads and 55 s of processor time at each start on a 20-thread laptop."""
+    upstream = fake_upstream()
+    gpu_speech.register(upstream, "en")
+
+    upstream.Model(spec)
+
+    options = loads[0]["sess_options"]
+    assert options.entries["session.intra_op.allow_spinning"] == "0" and options.intra_op_num_threads > 0
+    if spec == gpu_speech.SPEC:
+        assert options.intra_op_num_threads == 1  # the card does the work
 
 
 @pytest.mark.parametrize(

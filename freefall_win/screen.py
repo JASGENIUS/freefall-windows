@@ -19,8 +19,9 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Callable
-from typing import Any
+from collections import deque
+from collections.abc import Callable, Sequence
+from typing import Any, NamedTuple
 
 from freefall.capture.capturer import Capturer
 from freefall.capture.gate import ChangeGate
@@ -33,7 +34,51 @@ VISIBLE_PIXELS = 80  # a changed square of about 9 by 9; a blinking caret or the
 LONG_WAIT_MS = 1000  # a shorter wait is for a menu to open: it always runs in full
 OWN_EFFECT_S = 0.7  # what changes this soon is the step before the wait, not what is waited for
 STILL_S = 0.6  # unchanged this long: come to rest
+OWN_STILL_S = 1.5  # the same, when all that changed is the step before the wait
+# What these do shows at once or not at all. Enter or a double-click may start a program, which takes its time.
+SHOWN_AT_ONCE = frozenset({"click", "drag", "scroll", "move"})
 WAIT_POLL_S = 0.05
+STARTED_LINES = 64  # more than one call has
+
+
+class Step(NamedTuple):
+    """The line that ran right before a wait."""
+
+    verb: str
+    at: float  # when it began, on the session's clock
+
+
+class PlannerCall:
+    """Which line ends the planner's call. The lines come in one at a time from the brain, and what is in the call
+    comes from the planner itself, on a way of its own: either may be first."""
+
+    def __init__(self) -> None:
+        self._lines: tuple[str, ...] = ()  # of the newest call that was announced
+        self._started: deque[str] = deque(maxlen=STARTED_LINES)  # since the last call ended
+        self.at_last_line = False  # stays False when the planner does not say what is in its calls
+
+    def announce(self, lines: Sequence[str]) -> None:
+        self._next_call()
+        self._lines = tuple(lines)
+        self._compare()
+
+    def started(self, line: str) -> None:
+        self._next_call()
+        self._started.append(line)
+        self._compare()
+
+    @property
+    def at_first_line(self) -> bool:
+        return len(self._started) == 1
+
+    def _next_call(self) -> None:
+        if self.at_last_line:  # that call is over: its lines say nothing about the ones that follow
+            self._lines = ()
+            self._started.clear()
+
+    def _compare(self) -> None:
+        count = len(self._lines)
+        self.at_last_line = count > 0 and tuple(self._started)[-count:] == self._lines
 
 
 def differs(a: Image.Image | None, b: Image.Image) -> bool:
@@ -130,12 +175,22 @@ class ScreenWatch(Capturer):
 
 
 async def wait_for_screen(
-    ms: int, watch: Any, clock: Any, stopped: Callable[[], bool], cut_short: Callable[[], bool] = lambda: False
+    ms: int,
+    watch: Any,
+    clock: Any,
+    stopped: Callable[[], bool],
+    cut_short: Callable[[], bool] = lambda: False,
+    *,
+    before: Step | None = None,
+    is_last: Callable[[], bool] = lambda: False,
 ) -> bool:
     """A long wait: ends early once the screen has changed and come to rest. False when it was stopped.
 
     The planner has to guess how long an opponent or a page will take, and
-    guesses long. Changes right at the start are the planner's own step showing."""
+    guesses long. Changes right at the start are the planner's own step showing.
+    They end the wait only after a longer rest, and only when the planner looks
+    next (`is_last`): a step that came too early could land in the wrong place,
+    while a look that came too early costs one more look."""
     began = clock.now()
     while (elapsed := clock.now() - began) < ms / 1000:
         if stopped():
@@ -143,7 +198,13 @@ async def wait_for_screen(
         if cut_short():
             return True
         changed = watch.changed_at
-        if changed is not None and changed - began >= OWN_EFFECT_S and clock.now() - changed >= STILL_S:
-            return True
+        if changed is not None:
+            still_s = clock.now() - changed
+            own_effect_s = 0.0 if before is None and is_last() else OWN_EFFECT_S  # there was no step to show
+            if changed - began >= own_effect_s and still_s >= STILL_S:
+                return True
+            shown = before is not None and before.verb in SHOWN_AT_ONCE and changed >= before.at
+            if shown and still_s >= OWN_STILL_S and is_last():
+                return True
         await asyncio.sleep(min(WAIT_POLL_S, ms / 1000 - elapsed))
     return not stopped()

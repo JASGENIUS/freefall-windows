@@ -22,7 +22,7 @@ def test_the_pill_sits_small_at_the_top_centre_and_lets_clicks_through(pill, scr
 
     panel = shown.panel.geometry()
     assert shown.isVisible() and shown.y() + panel.y() == screen.y() + pill_module.theme.FROM_TOP
-    assert panel.width() == pill_module.theme.PILL_WIDTH and panel.height() <= 36
+    assert panel.width() == shown.label.sizeHint().width() + 32 and panel.height() == pill_module.theme.PILL_HEIGHT
     assert abs((shown.x() + panel.center().x()) - screen.center().x()) <= 1
     assert through == [True] or not pill_module.win32.IS_WINDOWS
 
@@ -36,7 +36,7 @@ def test_the_pill_says_how_to_start_a_request_and_what_it_is_doing(pill):
     hearing = shown.label.text()
     shown.show_state(MISSED, "freefall")
 
-    assert idle == 'Listening. Say "Freefall, ..."' and hearing == "Hearing you ..."
+    assert idle == 'Listening for "Freefall"' and hearing == "Hearing you ..."
     assert shown.label.text() == 'Heard you. Start with "Freefall"' and shown.state == MISSED
 
 

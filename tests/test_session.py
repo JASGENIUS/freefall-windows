@@ -478,7 +478,7 @@ def test_capture_that_starts_again_during_a_request_keeps_watching(monkeypatch):
 def test_only_a_long_wait_with_nothing_held_may_end_early(monkeypatch, line, held, early):
     waits = []
 
-    async def settled(ms, _watch, _clock, stopped, _cut_short):
+    async def settled(ms, _watch, _clock, stopped, _cut_short, **_step):
         waits.append(ms)
         return not stopped()
 
@@ -497,6 +497,38 @@ def test_only_a_long_wait_with_nothing_held_may_end_early(monkeypatch, line, hel
 
     assert results(brain)["c1"]["ok"] is True
     assert (waits, len(FakeExecutor.made[0].ran)) == (([3000], 0) if early else ([], 1))
+
+
+def test_the_session_knows_which_wait_is_the_last_line_and_what_ran_before_it(monkeypatch):
+    seen = []
+
+    async def settled(_ms, _watch, _clock, _stopped, _cut_short, *, before, is_last):
+        seen.append((before and before.verb, is_last()))
+        return True
+
+    monkeypatch.setattr(session_module, "wait_for_screen", settled)
+    call = ["click 1 1", "wait 2000", "press return", "wait 2000"]
+
+    async def script(brain, ws):
+        frame = FakeCapturer.made[0].emit()
+
+        async def send(number, line):
+            cmd = {"cmd_id": f"c{number}", "line": line, "seq": frame.seq, "mode": "drive"}
+            await ws.send(brain_says("computer.commands", cmds=[cmd]))
+            await brain.wait_for("computer.command.results", count=number)
+
+        await HELD["session"].steps_announced(call)
+        for number, line in enumerate(call, 1):
+            await send(number, line)
+        await send(5, "wait 2000")  # a call nobody announced
+        await HELD["session"].steps_announced(["click 1 1"])
+        await send(6, "click 1 1")
+        await HELD["session"].steps_announced(["wait 2000"])  # it has looked since: the click has long shown
+        await send(7, "wait 2000")
+
+    run(Brain(script), mode=protocol.MODE_DRIVE)
+
+    assert seen == [("click", False), ("press", True), (None, False), (None, True)]
 
 
 # ------------------------------------------------------------------ capture that stops

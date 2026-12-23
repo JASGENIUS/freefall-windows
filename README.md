@@ -2,7 +2,7 @@
 
 Say or type what you want done, and it uses your PC to do it. "Open Notepad and write a shopping list." "Find the cheapest flight on this page." "Draw a house in Paint."
 
-![The prompt bar, the status card while it works, and the card when it is done](docs/windows.png)
+![The prompt bar, and the card while it works, when it asks something and when it is done](docs/windows.png)
 
 It runs on a subscription you already have, Claude Code or a ChatGPT plan, and requests count towards that plan's usual limits. Without one, use an API key from Gemini (there are free ones), OpenRouter, NVIDIA NIM, OpenAI, Anthropic, DeepSeek or Vercel. Speech is turned into text on your own PC.
 
@@ -81,6 +81,8 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 **Watch** and **Act** are the two modes. Watch is the default: Freefall plans each step and shows it, and touches nothing. Act uses the real mouse and keyboard. It asks you once before turning on.
 
 **Your mouse stays yours.** Freefall has its own blue pointer. Windows has only one real pointer and a click has to happen under it, so for each click yours jumps to the target for a moment and comes straight back.
+
+**The colour of the card says whose turn it is.** Blue: Freefall is working. Yellow: it waits for you. White: it is done, or there is something to read. Red: something went wrong. Each mark on the blue card is a step it has done.
 
 **It waits for you.** With Claude Code, clicking or typing in Act mode while Freefall works pauses it. Clicks on Freefall's own windows don't count. When you have left the mouse buttons and keyboard alone for a second and a half, it looks at the screen again and carries on. If you are still busy after two minutes, it stops. With any other planner, your click or key press stops the task.
 
@@ -184,6 +186,7 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `speech_control.py` | what you say, by shortcut or always listening, and what becomes of it |
 | `session.py` | the client session: pictures out, steps in, real input |
 | `screen.py` | when pictures are taken, and when a wait can end early |
+| `progress.py` | what it is doing right now, in plain words for the card |
 | `pause.py`, `pointer_loan.py` | staying out of the user's way |
 | `claude_engine.py` | runs Claude Code as the planner |
 | `steering.py` | what you say while it works: change the task, or wait in the queue |

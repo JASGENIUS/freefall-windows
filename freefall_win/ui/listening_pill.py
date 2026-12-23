@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from .. import win32
 from . import theme
-from .widgets import FloatingPanel, Orb
+from .widgets import FloatingPanel
 
 IDLE = "idle"  # waiting for the wake word
 AWAKE = "awake"  # the wake word was said: everything said now is for Freefall, until "goodbye"
@@ -37,32 +37,27 @@ def pill_text(state: str, wake_word: str, heard: str = "") -> str:
         return f'Heard "{heard if len(heard) <= HEARD_LETTERS else heard[: HEARD_LETTERS - 1].rstrip() + "…"}"'
     if state == MISSED:
         return f'Heard you. Start with "{name}"' if name else "Heard you, but made out no words"
-    return f'Listening. Say "{name}, ..."' if name else "Listening. Just say it"
+    return f'Listening for "{name}"' if name else "Listening. Just say it"
 
 
 class ListeningPill(FloatingPanel):
     def __init__(self) -> None:
-        super().__init__(theme.PILL_WIDTH, takes_focus=False)
+        super().__init__(None, takes_focus=False, radius=theme.PILL_RADIUS)
         self.state, self.heard = IDLE, ""
-        self.panel.setProperty("accent", "true")
-        self.panel.setProperty("pill", "true")
         self.panel.setFixedHeight(theme.PILL_HEIGHT)
-        self.orb = Orb()
         self.label = QLabel()
-        self.label.setFont(theme.ui_font(10, QFont.Weight.DemiBold))
+        self.label.setFont(theme.text_font(13, QFont.Weight.DemiBold))
         self.label.setTextFormat(Qt.TextFormat.PlainText)
         row = QHBoxLayout(self.panel)
-        row.setContentsMargins(12, 4, 14, 4)
-        row.setSpacing(8)
-        row.addWidget(self.orb)
-        row.addWidget(self.label, 1)
+        row.setContentsMargins(16, 0, 16, 2)
+        row.addWidget(self.label)
         self.show_state(IDLE, "")
 
     def show_state(self, state: str, wake_word: str, heard: str = "") -> None:
         self.state, self.heard = state, heard
         self.label.setText(pill_text(state, wake_word, heard))
-        tone = {MISSED: "wait", AWAKE: "done"}.get(state, "busy")
-        self.orb.set_tone(tone, pulsing=state == HEARING)
+        # Yellow while everything said is taken as a request: nobody should overlook that.
+        self.set_cloth(theme.YOUR_TURN if state == AWAKE else theme.AT_WORK)
 
     def present(self, screen_rect) -> None:
         """Show it at the top of `screen_rect`, or move it there."""

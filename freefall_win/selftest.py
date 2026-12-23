@@ -20,8 +20,12 @@ def main() -> int:
 
     from . import __version__, brainproc, update_helper
     from .controller import Controller
+    from .ui import theme
 
     app = QApplication(sys.argv[:1])
+    theme.dress(app)
+    if missing := theme.missing_pictures():
+        raise RuntimeError(f"pictures of the controls are missing: {', '.join(missing)}")
     controller = Controller(app)  # every window, the tray menu and all that they need
     if not Path(update_helper.__file__).is_file():
         raise RuntimeError("the update helper is missing: this version could never be updated")

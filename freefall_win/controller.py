@@ -14,6 +14,7 @@ from .api_providers import API_PROVIDERS
 from .claude_engine import LOOKING, ClaudeHost, ClaudeRun
 from .claude_engine import SOURCE as SOURCE_CLAUDE
 from .events import UiEvent
+from .progress import LOOK, Progress, step_words
 from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, key_question, log_line, outcome, recipient_question
 from .session import HELD_BACK, SessionConfig, SessionRunner, pointer_home
 from .speech_control import AUDIO, HEARD, PAUSED, VOICE_ERROR, SpeechControl, transcript
@@ -87,6 +88,8 @@ class Controller(SpeechControl, QObject):
         self._stopped = False
         self._paused = False  # the user is using the computer: the task waits for them
         self._seen_activity = False  # the brain reacted to the current request
+        self._progress, self._request = Progress(), ""  # what the running request is doing, and its words
+        self._step_failed = False  # the card says why the last step did not run
         self._outcome_waits = False  # a request ended while the user was talking: its answer is shown after that
         self._planned_only = False  # the current request's steps were planned in Watch mode, not run
         self._capture_problem = ""  # why the screen cannot be captured right now, if it cannot
@@ -292,7 +295,6 @@ class Controller(SpeechControl, QObject):
         self.window.show_settings(self.settings)
         self.prompt.show_settings(self.settings)
         self.tray.show_settings(self.settings)
-        self.hud.set_planner(settings.PLANNER_NAMES[self.settings.planner])
 
     def _apply(self, new: settings.Settings) -> None:
         old, self.settings = self.settings, new
@@ -468,6 +470,7 @@ class Controller(SpeechControl, QObject):
         self.hud.clear()
         self.hud.show_busy("Thinking")
         self.hud.show_step(text)
+        self._progress, self._request, self._step_failed = Progress(), text, False
         self._show_cursor()
         if planner == settings.PLANNER_CLAUDE:
             runner.prepare()
@@ -561,9 +564,7 @@ class Controller(SpeechControl, QObject):
                 self._on_command(event)
             case events.ENGINE:
                 if self._busy:
-                    self.hud.show_step(event.text)
-                    if event.text == LOOKING:
-                        self.cursor.say("Looking")
+                    self._on_engine(event)
             case events.TAKEN_IN:
                 self._meanwhile.was_read(event.data["number"])
                 if not self._meanwhile.unread and self._runner is not None:
@@ -614,8 +615,7 @@ class Controller(SpeechControl, QObject):
             return
         self.hud.show_busy(PAUSED if paused else "Working")
         self.cursor.say(PAUSED if paused else "Looking")
-        if paused:
-            self.hud.show_step(why)
+        self.hud.show_step(why if paused else self._request)
 
     def _warm_claude(self) -> None:
         """Start Claude Code ahead of the first request, once the user has agreed to that planner."""
@@ -650,15 +650,43 @@ class Controller(SpeechControl, QObject):
         if brain_plans and self._seen_activity:
             self._finish()
 
+    def _on_engine(self, event: UiEvent) -> None:
+        """What Claude Code is about to do, or something it says on the way."""
+        lines = event.data.get("lines")
+        if lines:
+            if self._runner is not None:
+                self._runner.steps_announced(lines)
+            self._progress.announce(lines)
+        elif event.text == LOOKING:
+            self._progress.look()
+        elif not self._paused:
+            self.hud.show_step(event.text)
+            return
+        self._show_doing()
+
+    def _show_doing(self) -> None:
+        if self._paused:  # nothing runs now, and the card says why
+            return
+        now = self._progress.now
+        planning = self.settings.effective_mode != protocol.MODE_DRIVE and now != LOOK
+        self.hud.show_action("Planning" if planning else step_words(now), self._progress.steps)
+        tag = "Looking" if now == LOOK else step_tag(now)
+        if tag:
+            self.cursor.say(tag)
+
     def _on_command(self, event: UiEvent) -> None:
         if not self._busy:
             return
-        error = event.data.get("error")
-        self._planned_only = self._planned_only or bool(event.data.get("dry_run"))
-        tag = step_tag(event.text)
-        if tag:
-            self.cursor.say(tag)
-        if error == HELD_BACK:
-            return  # the card shows what the user said instead
-        prefix = "plan: " if event.data.get("dry_run") else ""
-        self.hud.show_step(f"{prefix}{event.text}" if error is None else f"not run: {event.text} ({error})")
+        error, planned = event.data.get("error"), bool(event.data.get("dry_run"))
+        self._planned_only = self._planned_only or planned
+        self._progress.ran(event.text, ok=error is None)
+        self._show_doing()
+        if error == HELD_BACK or self._paused:
+            return  # the card shows what the user said, or that it waits for them
+        if error is not None:
+            self.hud.show_step(f"not run: {event.text} ({error})")
+        elif planned:
+            self.hud.show_step(f"plan: {event.text}")
+        elif self._step_failed:
+            self.hud.show_step(self._request)
+        self._step_failed = error is not None

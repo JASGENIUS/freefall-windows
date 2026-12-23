@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, settings
-from .planner_page import heading, soft
+from .planner_page import PAGE_TITLE, heading, soft
 from .tray import MODE_NAMES, display_names
 
 FIELD_WIDTH = 260
@@ -47,6 +47,8 @@ class GeneralPage(QWidget):
 
     def __init__(self, display_count: int) -> None:
         super().__init__()
+        self.setObjectName("page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._current = settings.Settings()
         self.hotkey = QKeySequenceEdit()
         self.hotkey.setMaximumSequenceLength(1)
@@ -67,9 +69,9 @@ class GeneralPage(QWidget):
         self.update_button.clicked.connect(self.update_requested)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setContentsMargins(32, 22, 32, 22)
         layout.setSpacing(8)
-        layout.addWidget(heading("General", 16))
+        layout.addWidget(heading("General", PAGE_TITLE))
         asking = self._form(layout, "Asking for something")
         self._row(asking, "Shortcut", self.hotkey)
         self._row(asking, "", self.hotkey_note)

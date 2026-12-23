@@ -1,6 +1,9 @@
 import pytest
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QPalette
 
 from freefall_win.ui import hud as hud_module
+from freefall_win.ui import theme
 from freefall_win.ui.hud import MAX_BODY_CHARS, Hud, hide_delay_ms
 
 
@@ -24,7 +27,7 @@ def test_while_the_planner_works_clicks_pass_through_the_card(card):
     hud.show_busy("Working")
 
     assert passes_clicks[-1] is True
-    assert hud.state.text() == "Working" and not hud.stop_hint.isHidden() and hud.confirm_row.isHidden()
+    assert hud.state.text() == "Working" and not hud.work_row.isHidden() and hud.confirm_row.isHidden()
 
 
 def test_a_question_makes_the_card_clickable_and_shows_the_step(card):
@@ -34,7 +37,7 @@ def test_a_question_makes_the_card_clickable_and_shows_the_step(card):
 
     assert passes_clicks[-1] is False
     assert not hud.confirm_row.isHidden() and "press return" in hud.body.text()
-    assert hud.countdown.text() == "60 s" and hud.state.text() == "Waiting for you"
+    assert hud.countdown.text() == "60 s" and hud.state.text() == "Allow this step?"
 
 
 @pytest.mark.parametrize("button, approved", [("allow_button", True), ("deny_button", False)])
@@ -75,7 +78,7 @@ def test_a_result_is_clickable_cut_to_size_and_goes_away_by_itself(card):
 
     hud.show_result("Done", answer, "done")
 
-    assert passes_clicks[-1] is False and hud.stop_hint.isHidden()
+    assert passes_clicks[-1] is False and hud.work_row.isHidden()
     assert len(hud.body.text()) == MAX_BODY_CHARS
     assert hud._hide_timer.isActive() and hud._hide_timer.interval() == hide_delay_ms(answer)
 
@@ -102,7 +105,7 @@ def test_listening_shows_no_stop_hint(card):
 
     hud.show_listening()
 
-    assert hud.state.text() == "Listening" and hud.stop_hint.isHidden() and passes_clicks[-1] is True
+    assert hud.state.text() == "Listening" and hud.work_row.isHidden() and passes_clicks[-1] is True
 
 
 def test_a_question_without_a_time_limit_is_not_answered_by_the_card(card):
@@ -121,4 +124,81 @@ def test_text_from_the_planner_is_shown_as_written_and_a_long_question_is_cut(ca
     hud.show_confirm("c1", "<b>Allow</b> " + "x" * 1000, 60)
 
     assert hud.step.textFormat() == Qt.TextFormat.PlainText and hud.state.textFormat() == Qt.TextFormat.PlainText
-    assert hud.body.textFormat() == Qt.TextFormat.PlainText and len(hud.body.text()) < 400
+    assert (
+        hud.body.textFormat() == Qt.TextFormat.PlainText
+        and len(hud.body.text().replace(hud_module.BREAK_HERE, "")) < 400
+    )
+
+
+def test_the_words_have_the_panels_colours_from_the_first_time_it_is_shown(card):
+    """They stayed black on blue until the second time: Qt passes a new style on only to what it has drawn."""
+    hud, _, _ = card
+
+    hud.show_busy("Thinking")
+    at_work = hud.state.palette().color(QPalette.ColorRole.WindowText).name().upper()
+    hud.show_result("Done", "All set.", "done")
+    done = hud.state.palette().color(QPalette.ColorRole.WindowText).name().upper()
+
+    assert (at_work, done) == (theme.WHITE, theme.BLACK)
+
+
+def test_the_colour_says_whose_turn_it_is(card):
+    hud, _, _ = card
+    worn = []
+    for show in (
+        lambda: hud.show_busy("Working"),
+        lambda: hud.show_busy("Paused"),
+        lambda: hud.show_confirm("c1", "press return", 60),
+        lambda: hud.show_result("Problem", "No.", "error"),
+        lambda: hud.show_result("Done", "Yes.", "done"),
+    ):
+        show()
+        worn.append(hud.cloth)
+
+    assert worn == [theme.AT_WORK, theme.YOUR_TURN, theme.YOUR_TURN, theme.WRONG, theme.TO_READ]
+
+
+def test_the_request_is_back_on_the_card_after_a_question(card):
+    hud, _, _ = card
+    hud.show_busy("Thinking")
+    hud.show_step("open notepad")
+
+    hud.show_confirm("c1", "press return", 60)
+    asked = hud.step.isHidden()
+    hud.allow_button.click()
+    hud.show_busy("Working")
+
+    assert asked and not hud.step.isHidden() and hud.step.text() == "open notepad" and hud.body.isHidden()
+
+
+def test_the_hint_for_talking_goes_once_they_have_talked(card):
+    hud, _, _ = card
+    hud.show_listening()
+    hint = hud.step.text()
+
+    hud.show_busy("Transcribing")
+
+    assert "Let go" in hint and hud.step.isHidden() and hud.step.text() == ""
+
+
+def test_a_question_shows_all_of_a_long_path(card):
+    """They have to see what they agree to. A word wider than the card used to run off its edge."""
+    hud, _, _ = card
+    path = "C:\\Users\\someone\\Documents\\" + "a-very-long-folder-name\\" * 4 + "taxes.xlsx"
+
+    hud.show_confirm("c1", f"Delete {path} for good", 60)
+
+    room = QRect(0, 0, hud.body.width(), 10_000)
+    needed = hud.body.fontMetrics().boundingRect(room, Qt.TextFlag.TextWordWrap, hud.body.text())
+    assert (
+        needed.width() <= hud.body.width()
+        and hud.body.text().replace(hud_module.BREAK_HERE, "") == f"Delete {path} for good"
+    )
+
+
+def test_a_question_that_is_cut_says_so(card):
+    hud, _, _ = card
+
+    hud.show_confirm("c1", "send it " * 200, 60)
+
+    assert hud.body.text().endswith(" ...")

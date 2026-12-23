@@ -72,6 +72,7 @@ def test_an_act_call_shows_its_lines():
     (event,) = tool_use("freefall_act", {"lines": ["press win", 'type "notepad"']})
 
     assert event.kind == events.ENGINE and event.text == 'press win; type "notepad"'
+    assert event.data == {"lines": ("press win", 'type "notepad"')}
 
 
 def test_a_successful_result_becomes_the_answer():

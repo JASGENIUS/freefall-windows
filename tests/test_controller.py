@@ -47,6 +47,9 @@ class FakeRunner:
     def hold_steps(self, holding):
         self.calls.append(("hold_steps", holding))
 
+    def steps_announced(self, lines):
+        self.announced = lines
+
     def return_pointer(self):
         self.returned_pointer = getattr(self, "returned_pointer", 0) + 1
 
@@ -464,6 +467,66 @@ def test_a_pause_shows_on_the_card_and_does_not_end_the_request(world, monkeypat
     assert ctl.hud.state.text() == "Working" and ctl._busy and FakeClaude.made[0].stops == 0
 
 
+def test_the_card_names_the_step_that_runs_now_in_plain_words(world, monkeypatch):
+    ctl = make(world, monkeypatch, WITH_CLAUDE.with_(mode=protocol.MODE_DRIVE, drive_consent=True))
+    ctl.submit("open notepad")
+    lines, seen = ("click 5 5", 'type "my secret"', "press ctrl+s"), []
+
+    def now():
+        seen.append((ctl.hud.state.text(), ctl.cursor.tag, ctl.hud.marks.steps))
+
+    say(ctl, events.ENGINE, "click 5 5; ...", lines=lines)
+    say(ctl, events.ENGINE, "Looking at the screen")  # asked for in the same breath
+    say(ctl, events.LABEL, "Working")
+    now()
+    for line in lines:
+        say(ctl, events.COMMAND, line, dry_run=False, error=None)
+        now()
+
+    assert seen == [
+        ("Clicking", "Click", 0),
+        ("Typing", "Typing", 1),
+        ("Pressing Ctrl+S", "Ctrl+S", 2),
+        ("Looking at the screen", "Looking", 3),
+    ]
+    assert ctl._runner.announced == lines and ctl.hud.step.text() == "open notepad"  # what it is all for
+
+
+def test_a_step_that_did_not_run_is_explained_until_the_next_one_works(world, monkeypatch):
+    ctl = make(world, monkeypatch, WITH_CLAUDE)
+    ctl.submit("open notepad")
+
+    say(ctl, events.COMMAND, "click 5 5", dry_run=False, error="denied")
+    failed = ctl.hud.step.text()
+    say(ctl, events.COMMAND, "click 6 6", dry_run=False, error=None)
+
+    assert failed.startswith("not run: click 5 5 (") and ctl.hud.step.text() == "open notepad"
+
+
+def test_the_card_stays_paused_while_lines_are_given_up_and_shows_the_request_again_after(world, monkeypatch):
+    ctl = make(world, monkeypatch, WITH_CLAUDE.with_(mode=protocol.MODE_DRIVE, drive_consent=True))
+    ctl.submit("open notepad")
+    say(ctl, events.PAUSED, "Waiting for you to finish.")
+    why = ctl.hud.step.text()
+
+    say(ctl, events.COMMAND, "click 5 5", dry_run=False, error="paused")  # it waited too long for them
+    say(ctl, events.ENGINE, "press a", lines=("press a",))
+    paused = ctl.hud.state.text(), ctl.hud.step.text(), ctl.cursor.tag
+    say(ctl, events.RESUMED)
+
+    assert why.startswith("Waiting for you") and paused == ("Paused", why, "Paused")
+    assert (ctl.hud.state.text(), ctl.hud.step.text()) == ("Working", "open notepad")
+
+
+def test_in_watch_mode_the_card_does_not_say_that_it_clicks(world, monkeypatch):
+    ctl = make(world, monkeypatch, WITH_CLAUDE.with_(mode=protocol.MODE_DRY_RUN))
+    ctl.submit("open notepad")
+
+    say(ctl, events.COMMAND, "click 5 5", dry_run=True, error=None)
+
+    assert ctl.hud.state.text() == "Planning" and ctl.hud.step.text() == "plan: click 5 5"
+
+
 def test_a_pause_with_no_request_running_shows_nothing(world, monkeypatch):
     ctl = make(world, monkeypatch, WITH_CLAUDE)
 
@@ -592,7 +655,7 @@ def test_switching_planner_restarts_the_brain_and_a_display_only_the_session(wor
     ctl.tray.display_chosen.emit(2)
 
     assert ctl.settings.planner == settings.PLANNER_CLAUDE and world.restarts == [True, False]
-    assert ctl.prompt.planner_chip.text() == "Claude Code" and ctl.hud.planner.text() == "Claude Code"
+    assert ctl.prompt.planner_chip.text() == "Claude Code"
 
 
 def test_settings_that_cannot_be_saved_are_reported_but_still_used(world, monkeypatch):
@@ -618,7 +681,7 @@ def test_a_question_from_the_brain_is_answered_through_the_card(world, monkeypat
     waiting = card(ctl)
     ctl.hud.allow_button.click()
 
-    assert waiting == ("Waiting for you", "Allow this step?\npress return")
+    assert waiting == ("Allow this step?", "press return")
     assert ("confirm", "q1", True) in ctl._runner.calls and card(ctl)[0] == "Working"
 
 
@@ -1400,7 +1463,7 @@ def test_while_always_listening_a_pill_is_on_screen_and_makes_way_for_a_task(wor
     during_task = ctl.pill.isVisible()
     ctl.tray.listening_chosen.emit(False)
 
-    assert waiting == (True, 'Listening. Say "Freefall, ..."') and not during_task
+    assert waiting == (True, 'Listening for "Freefall"') and not during_task
     assert not ctl.pill.isVisible() and not ctl._pill_timer.isActive()
 
 
@@ -1429,7 +1492,7 @@ def test_the_pill_shows_that_it_hears_you_and_says_when_that_was_not_for_freefal
 
     assert hearing == "Hearing you ..." and missed == 'Heard "what a lovely evening"'
     assert missed_again == 'Heard "free for"'
-    assert ctl.pill.label.text() == 'Listening. Say "Freefall, ..."'
+    assert ctl.pill.label.text() == 'Listening for "Freefall"'
 
 
 def test_the_speech_model_is_told_the_wake_word_before_each_thing_heard(world, monkeypatch):
@@ -1450,7 +1513,7 @@ def test_noise_that_holds_no_words_does_not_make_the_pill_say_it_heard_you(world
     overhear(ctl, monkeypatch, "[INAUDIBLE]")
     ctl._sync_pill()
 
-    assert ctl.pill.label.text() == 'Listening. Say "Freefall, ..."'
+    assert ctl.pill.label.text() == 'Listening for "Freefall"'
 
 
 def test_the_pill_is_not_up_while_the_prompt_bar_is_open_and_goes_when_freefall_quits(world, monkeypatch, screen):
@@ -1522,7 +1585,7 @@ def test_the_listening_pill_is_on_every_screen(world, monkeypatch):
     ctl._sync_pill()
 
     assert len(ctl._pills.all) == 2 and all(pill.label.text().startswith("Listening") for pill in ctl._pills.all)
-    assert tops == [0 + 14, 136 + 14] and [pill.isVisible() for pill in ctl._pills.all] == [True, False]
+    assert tops == [0, 136] and [pill.isVisible() for pill in ctl._pills.all] == [True, False]
     ctl.quit()
     assert not any(pill.isVisible() for pill in ctl._pills.all)
 
