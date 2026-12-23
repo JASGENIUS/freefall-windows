@@ -131,3 +131,8 @@ def test_without_a_wake_word_act_mode_still_wants_the_default_one():
 
     assert watching.effective_wake_word == "" and acting.effective_wake_word == settings.DEFAULT_WAKE_WORD
     assert acting.with_(wake_word="jarvis").effective_wake_word == "jarvis"
+
+
+def test_updates_come_by_themselves_unless_the_file_turns_that_off():
+    assert settings.from_mapping({}).auto_update is True and settings.from_mapping({"auto_update": 0}).auto_update
+    assert settings.from_mapping({"auto_update": False}).auto_update is False

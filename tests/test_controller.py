@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -123,6 +124,27 @@ class FakeListener:
         self.paused = paused
 
 
+class FakeUpdater(QObject):
+    said = Signal(str, str, str)
+    offered = Signal(str)
+    leaving = Signal()
+
+    def __init__(self, idle):
+        super().__init__()
+        self.idle, self.asks, self.automatic, self.stopped = idle, 0, None, False
+
+    def start(self, automatic):
+        self.automatic = automatic
+
+    set_automatic = start
+
+    def ask(self):
+        self.asks += 1
+
+    def stop(self):
+        self.stopped = True
+
+
 class HandTimer(speech_control.QTimer):
     """One-shot timers wait until the test calls `later`, however slow the machine is."""
 
@@ -152,6 +174,7 @@ def world(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(controller_module, "pointer_home", lambda _display: (640, 480))
     monkeypatch.setattr(controller_module.win32, "move_window", lambda _hwnd, x, y: world.pointed.append((x, y)))
     monkeypatch.setattr(controller_module, "ClaudeHost", FakeHost)
+    monkeypatch.setattr(controller_module, "Updater", FakeUpdater)
     win32 = controller_module.win32
     monkeypatch.setattr(win32, "set_click_through", lambda _hwnd, _on: None)
     monkeypatch.setattr(win32, "hide_from_capture", lambda _hwnd: None)
@@ -1890,3 +1913,56 @@ def test_a_microphone_that_is_opened_again_keeps_what_waits(world, monkeypatch):
     ctl._apply(ctl.settings.with_(listening=False))
 
     assert starts == 1 and kept == ["then open notepad"] and ctl._meanwhile.waiting == []
+
+
+# ------------------------------------------------------------------ updates
+def test_freefall_is_only_idle_when_nothing_is_running_said_asked_or_shown(world, monkeypatch):
+    ctl = make(world, monkeypatch, WITH_CLAUDE)
+    idle = ctl.updater.idle
+    at_rest = idle()
+    ctl._awake = True
+    in_conversation = idle()
+    ctl._awake = False
+    ctl._spoken_due = "open notepad"
+    about_to_start = idle()
+    ctl._spoken_due = ""
+    ctl.recorder.recording = True
+    talking = idle()
+    ctl.recorder.recording = False
+    ctl.open_prompt()
+    typing = idle()
+    ctl.prompt.close_bar()
+    ctl.submit("open notepad")
+    working = idle()
+    ctl._claude.running = False
+    say(ctl, events.LABEL, "Idle", source=CLAUDE)
+    reading = idle()
+    ctl.hud.hide()
+
+    assert at_rest and idle()
+    assert not any((in_conversation, about_to_start, talking, typing, working, reading))
+
+
+def test_the_tray_switches_updates_and_the_updater_closes_freefall(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+    ctl._show_settings()
+
+    ctl.tray.auto_update_action.trigger()
+    ctl.tray.update_action.trigger()
+    ctl.updater.offered.emit("9.0.0")
+    ctl.updater.leaving.emit()
+
+    assert ctl.updater.automatic is False and world.saved[-1].auto_update is False and world.restarts == []
+    assert ctl.updater.asks == 1 and ctl.tray.update_action.text() == "Update to 9.0.0"
+    assert world.quits == 1 and ctl.updater.stopped
+
+
+def test_news_about_an_update_does_not_take_the_card_from_a_task(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+    ctl.updater.said.emit("Updated", "Freefall is now version 9.0.0.", "done")
+    at_rest = card(ctl)
+    ctl.submit("open notepad")
+    ctl.updater.said.emit("Update", "Getting version 9.0.1.", "idle")
+
+    assert at_rest == ("Updated", "Freefall is now version 9.0.0.")
+    assert card(ctl)[0] == "Thinking" and ctl.hud.step.text().startswith("Getting version")

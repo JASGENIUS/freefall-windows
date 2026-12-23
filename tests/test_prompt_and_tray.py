@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QSystemTrayIcon
 
-from freefall_win import protocol, settings
+from freefall_win import __version__, protocol, settings
 from freefall_win.ui import prompt_bar as prompt_module
 from freefall_win.ui.prompt_bar import PromptBar
 from freefall_win.ui.tray import Tray
@@ -168,6 +168,24 @@ def test_the_tray_offers_all_displays_and_always_listening(qapp):
 
     assert tray._displays[settings.DISPLAY_ALL].isChecked() and "listening" in tray.toolTip()
     assert chosen == [settings.DISPLAY_ALL, False]
+
+
+def test_the_tray_has_the_version_a_check_for_updates_and_a_switch(tray):
+    seen = []
+    tray.update_requested.connect(lambda: seen.append("check"))
+    tray.auto_update_chosen.connect(seen.append)
+
+    tray.show_settings(settings.Settings())
+    on = tray.auto_update_action.isChecked()
+    tray.update_action.trigger()
+    tray.auto_update_action.trigger()
+    tray.offer_update("9.0.0")
+    offered = tray.update_action.text()
+    tray.offer_update("")
+
+    assert tray.version_action.text() == f"Version {__version__}" and not tray.version_action.isEnabled()
+    assert on and seen == ["check", False]
+    assert offered == "Update to 9.0.0" and tray.update_action.text() == "Check for updates"
 
 
 def test_the_middle_of_no_window_is_nothing():

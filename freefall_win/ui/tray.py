@@ -6,10 +6,11 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-from .. import protocol, settings
+from .. import __version__, protocol, settings
 from ..api_providers import API_PROVIDERS
 from .widgets import app_icon
 
+CHECK_FOR_UPDATES = "Check for updates"
 MODE_NAMES = {protocol.MODE_DRY_RUN: "Watch (plan only)", protocol.MODE_DRIVE: "Act (mouse and keyboard)"}
 
 
@@ -24,6 +25,8 @@ class Tray(QSystemTrayIcon):
     display_chosen = Signal(int)
     confirmations_chosen = Signal(bool)
     listening_chosen = Signal(bool)
+    update_requested = Signal()
+    auto_update_chosen = Signal(bool)
 
     def __init__(self, display_count: int) -> None:
         super().__init__(app_icon())
@@ -45,6 +48,14 @@ class Tray(QSystemTrayIcon):
         self.confirmations_action = self.menu.addAction("Ask before risky steps")
         self.confirmations_action.setCheckable(True)
         self.confirmations_action.triggered.connect(self.confirmations_chosen)
+        self.menu.addSeparator()
+        self.version_action = self.menu.addAction(f"Version {__version__}")
+        self.version_action.setEnabled(False)  # only there to be read
+        self.update_action = self.menu.addAction(CHECK_FOR_UPDATES)
+        self.update_action.triggered.connect(self.update_requested)
+        self.auto_update_action = self.menu.addAction("Update automatically")
+        self.auto_update_action.setCheckable(True)
+        self.auto_update_action.triggered.connect(self.auto_update_chosen)
         self.menu.addSeparator()
         self.menu.addAction("Restart Freefall").triggered.connect(self.restart_requested)
         self.menu.addAction("Quit").triggered.connect(self.quit_requested)
@@ -76,10 +87,15 @@ class Tray(QSystemTrayIcon):
         self._displays.get(current.display, self._displays[0]).setChecked(True)
         self.confirmations_action.setChecked(current.confirmations)
         self.listening_action.setChecked(current.listening)
+        self.auto_update_action.setChecked(current.auto_update)
         mode = "Act" if current.effective_mode == protocol.MODE_DRIVE else "Watch"
         self.ask_action.setText(f"Ask Freefall\t{current.hotkey.title()}")
         listening = ", listening" if current.listening else ""
         self.setToolTip(f"Freefall: {settings.PLANNER_NAMES[current.planner]}, {mode}{listening}")
+
+    def offer_update(self, version: str) -> None:
+        """A version to pick in the menu, while Freefall doesn't update by itself. "" takes it away again."""
+        self.update_action.setText(f"Update to {version}" if version else CHECK_FOR_UPDATES)
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

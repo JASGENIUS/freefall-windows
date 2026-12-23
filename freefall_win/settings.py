@@ -54,6 +54,7 @@ class Settings:
     # What a spoken request starts with while listening. Empty: everything said is a request.
     wake_word: str = DEFAULT_WAKE_WORD
     api_models: dict[str, str] = field(default_factory=dict)  # by service, where the user picked another model
+    auto_update: bool = True  # look for a newer version by itself, and change to it when nothing is running
 
     def with_(self, **changes: Any) -> Settings:
         return replace(self, **changes)
@@ -142,6 +143,7 @@ def from_mapping(raw: object) -> Settings:
         if isinstance(wake_word, str) and WAKE_WORD.fullmatch(wake_word)
         else defaults.wake_word,
         api_models=_api_models(raw.get("api_models")),
+        auto_update=raw.get("auto_update") is not False,
     )
 
 

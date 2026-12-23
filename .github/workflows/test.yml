@@ -14,6 +14,9 @@ jobs:
         python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # with the tags, for check_version.py
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: ${{ matrix.python }}
@@ -21,3 +24,39 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+      - name: The version goes up when the app changes
+        run: uv run python scripts/check_version.py
+      - name: The package works the way people install it
+        run: |
+          uv tool install --python ${{ matrix.python }} .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path (uv tool dir) 'freefall-win\Scripts\python.exe') -I -X utf8 -m freefall_win.selftest
+
+  # Every installed Freefall updates itself to the newest release, so this only runs once all of the above passed.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release this version if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(python3 scripts/check_version.py --show)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already released."
+          else
+            # A release under a tag that is already there would be of that commit, which these tests did not run on.
+            tagged="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
+            if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "$tag is already on another commit: $tagged"
+              exit 1
+            fi
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Freefall for Windows ${tag#v}" --generate-notes
+          fi

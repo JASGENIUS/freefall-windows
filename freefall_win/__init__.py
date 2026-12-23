@@ -6,5 +6,7 @@ the brain's own model (the ChatGPT plan through Codex) or Claude Code, which
 drives this same client through Freefall's MCP server.
 """
 
-__version__ = "0.1.0"
+# The version, in this one place. A push to main with a higher one becomes a release, and every installed Freefall
+# updates itself to that (updates.py).
+__version__ = "0.3.0"
 CLIENT_NAME = f"freefall-windows-app/{__version__}"

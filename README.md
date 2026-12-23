@@ -50,7 +50,21 @@ Open a new PowerShell window, then:
 freefall-win-setup
 ```
 
-Setup finds your planner, asks which speech model you want, and adds Freefall to the Start menu. `freefall-win-setup --check` shows what it would find, and changes nothing. To update, quit Freefall and run the first command again with `--reinstall` added. To remove it, run `uv tool uninstall freefall-win`; your settings (`%APPDATA%\Freefall`) and speech models (`%USERPROFILE%\.freefall\models`) stay until you delete them.
+Setup finds your planner, asks which speech model you want, and adds Freefall to the Start menu. `freefall-win-setup --check` shows what it would find, and changes nothing. To remove Freefall, quit it and run `uv tool uninstall freefall-win`; your settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech models (`%USERPROFILE%\.freefall\models`) stay until you delete them.
+
+### Updating
+
+Freefall updates itself. It looks for a new version soon after it starts and then once an hour, downloads it beside the one you are using, and tries it out there. Once nothing has been running for a minute, it closes, puts the new version in place and opens again. A task, an open question or a spoken conversation you haven't ended holds that off. If the new version doesn't start on your PC, the old one comes back.
+
+The tray menu shows the version you have, **Check for updates**, and **Update automatically**. With that switched off, Freefall asks GitHub nothing by itself. **Check for updates** still works, and then offers the new version in the same place in the menu.
+
+Versions before 0.3.0 can't do this. Quit Freefall and run this once:
+
+```powershell
+uv tool install --reinstall --python 3.13 "freefall-win @ https://github.com/JASGENIUS/freefall-windows/archive/refs/heads/main.zip"
+```
+
+A copy that runs from a source folder is never installed over. It restarts by itself when a new version is out and the folder already has it.
 
 ## Using it
 
@@ -101,6 +115,7 @@ API keys are new in version 0.2.0. All seven services pass a check against a sta
 - Between requests, Freefall takes no pictures of your screen. It takes one each time it starts or changes mode, for its own brain on your PC. That one goes nowhere else.
 - While it works on a request, pictures of the screen and your request go to the planner you chose: Anthropic through your Claude Code, OpenAI through your Codex CLI, or the service whose API key you use. Freefall asks before the first time. It sends them nowhere else.
 - What you say is turned into text on your PC. With **Always listening** on, nothing you say is sent until someone says the wake word. From then until "goodbye", every sentence said in the room is a request and goes to the planner with pictures of the screen.
+- Freefall asks GitHub for the newest version soon after it starts and once an hour. An update comes from GitHub, and the packages it needs from PyPI. They see your internet address, as with any download, but Freefall tells them nothing about you or what you do. Turn off **Update automatically** to stop it.
 - `app.log` records what kind of thing happened and when. It leaves out what you said, what was typed and what was on screen. `"transcript": true` in the settings keeps the words too, in a separate file, for finding out what went wrong.
 
 ### Limits you should know
@@ -109,6 +124,7 @@ API keys are new in version 0.2.0. All seven services pass a check against a sta
 - **Ask before risky steps** is on by default, so in Act mode it asks before most typing and Enter presses. Turn it off in the tray menu if you accept the risk. It still asks before closing an app or window.
 - During a spoken conversation Freefall can't tell you from someone else in the room or from a video. Say "goodbye" before you take a call.
 - It can't act in windows that run as administrator, or on the lock screen.
+- An update is new code from this repository, and it can do all that Freefall can. A release is only made after the tests pass, but you still trust whoever can publish here. If you would rather read the changes first, turn off **Update automatically**.
 
 ## Voice
 
@@ -131,7 +147,7 @@ With **Always listening** on:
 
 ## Settings
 
-The tray menu has the planner, the API keys, the mode, which display to use, asking before risky steps, and always listening. The rest is in `%APPDATA%\Freefall\settings.json`; restart Freefall after changing it.
+The tray menu has the planner, the API keys, the mode, which display to use, asking before risky steps, always listening, and updates. The rest is in `%APPDATA%\Freefall\settings.json`; restart Freefall after changing it.
 
 | Setting | Default | What it is |
 |---|---|---|
@@ -141,6 +157,7 @@ The tray menu has the planner, the API keys, the mode, which display to use, ask
 | `api_models` | none | the model for each service you have an API key for |
 | `speech_model` | set by setup | `whisper:turbo-gpu` or `whisper:small` |
 | `transcript` | `false` | keep requests, steps and answers in `transcript.log` |
+| `auto_update` | `true` | the same as **Update automatically** in the tray menu |
 
 Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 
@@ -152,6 +169,7 @@ Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 - **"Claude Code is not installed" or no Codex.** Run `freefall-win-setup` to see what it finds. Codex has to be the real `codex.exe`; an npm install only has a script, which Freefall won't run.
 - **"Check the key under API keys".** The service refused the key. Copy it again from the service's own page.
 - **It says another account can change Claude Code or Codex.** Freefall refuses a planner that another user on the PC could replace. Install it for your own user.
+- **It doesn't update.** Pick **Check for updates** in the tray menu; the card says what is in the way. `update.log`, beside the other logs, has the details.
 - **It doesn't react to your voice.** Set `"transcript": true`, say a request and read `transcript.log`. No new line means the microphone heard nothing.
 
 ## How it works
@@ -173,6 +191,8 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `api_providers.py`, `api_keys.py` | the services you can use a key for, and where the keys are kept |
 | `api_brain.py` | NVIDIA's models, and other additions to the brain for API keys |
 | `codex_win.py`, `trust_win.py` | who may replace the planner's program |
+| `updater.py`, `updates.py` | when to look for a new version, and getting and trying it |
+| `update_helper.py`, `selftest.py` | putting it in place while the app is closed, and the test it has to pass first |
 | `voice.py`, `gpu_speech.py`, `name_hint.py` | microphone and speech |
 | `ui/` | prompt bar, status card, pointer, tray icon, key window |
 
@@ -188,6 +208,10 @@ uv run ruff check .
 ```
 
 The tests use stand-ins for the screen, mouse, keyboard and microphone, so they are safe to run while you work. `scripts/` has checks against a real brain; `smoke_pause.py` touches nothing, `smoke_api.py` checks every API key service against a stand-in on your PC, `smoke_steer.py` talks to a running task on a drawn screen (it touches nothing either, and uses a little of your Claude plan), `smoke_drive.py` moves the mouse once.
+
+### Releases
+
+`__version__` in `freefall_win/__init__.py` is the only place the version is written. After a push to `main`, GitHub runs the tests, and if they pass and the version is new, it makes a release. Every Freefall that updates itself has it within about an hour. A change to the app without a higher version fails the tests, because it would reach nobody. `uv run python scripts/check_version.py` tells you beforehand.
 
 ## Licence
 

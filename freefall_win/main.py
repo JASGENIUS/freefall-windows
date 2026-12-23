@@ -13,12 +13,13 @@ from logging.handlers import RotatingFileHandler
 from PySide6.QtCore import QLockFile
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
-from . import settings
+from . import settings, update_helper, updates
 from .controller import Controller
 from .ui.widgets import app_icon
 
 APP_NAME = "Freefall"
 LOCK_STALE_MS = 0  # never treat a live lock as stale
+UPDATING = "Freefall is changing to a new version. It opens by itself in a moment."
 LOG_BYTES = 512_000
 LOG_BACKUPS = 2
 
@@ -60,6 +61,7 @@ def keep_crash_reports() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="freefall_win", description="Freefall for Windows")
     parser.add_argument("--ask", default="", metavar="TEXT", help="send this request as soon as Freefall is ready")
+    parser.add_argument(update_helper.BY_HELPER, action="store_true", help=argparse.SUPPRESS)
     args, qt_args = parser.parse_known_args()
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName(APP_NAME)
@@ -70,6 +72,9 @@ def main() -> int:
     # Programs are looked up on PATH only, never in whatever folder this was started from.
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     os.chdir(settings.data_dir())
+    if not args.by_update_helper and updates.is_changing_over():
+        QMessageBox.information(None, APP_NAME, UPDATING)
+        return 0
     lock = QLockFile(str(settings.data_dir() / "freefall.lock"))
     lock.setStaleLockTime(LOCK_STALE_MS)
     if not lock.tryLock(0):

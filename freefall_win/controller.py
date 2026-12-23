@@ -25,6 +25,7 @@ from .ui.listening_pill import Pills
 from .ui.prompt_bar import PromptBar
 from .ui.screens import work_area
 from .ui.tray import Tray
+from .updater import Updater
 
 log = logging.getLogger("freefall_win")
 
@@ -69,6 +70,7 @@ class Controller(SpeechControl, QObject):
         self.recorder = voice.Recorder()
         self.listener = voice.Listener(lambda pcm: self.listened.emit(AUDIO, pcm))
         self._set_up_speech()
+        self.updater = Updater(self._is_idle)
         self._brain: brainproc.BrainHandle | None = None
         self._runner: SessionRunner | None = None
         self._claude: ClaudeRun | None = None
@@ -113,6 +115,11 @@ class Controller(SpeechControl, QObject):
         self.tray.display_chosen.connect(lambda n: self._apply(self.settings.with_(display=n)))
         self.tray.confirmations_chosen.connect(self._choose_confirmations)
         self.tray.listening_chosen.connect(lambda on: self._apply(self.settings.with_(listening=on)))
+        self.tray.auto_update_chosen.connect(lambda on: self._apply(self.settings.with_(auto_update=on)))
+        self.tray.update_requested.connect(self.updater.ask)
+        self.updater.said.connect(self._on_update_news)
+        self.updater.offered.connect(self.tray.offer_update)
+        self.updater.leaving.connect(self.quit)
 
     # ------------------------------------------------------------- start and stop
     def start(self, first_request: str = "") -> None:
@@ -124,10 +131,12 @@ class Controller(SpeechControl, QObject):
         self._speech_waits = True
         self._set_listening()
         self._restart(new_brain=True)
+        self.updater.start(self.settings.auto_update)
 
     def quit(self) -> None:
         log.info("quit")
         self._closing = True
+        self.updater.stop()
         self._generation += 1  # nothing from the old session is shown any more
         self._hotkey_timer.stop()
         if win32.IS_WINDOWS:
@@ -235,6 +244,7 @@ class Controller(SpeechControl, QObject):
         self._show_settings()
         if new.listening != old.listening:
             self._set_listening()
+        self.updater.set_automatic(new.auto_update)
         if new.planner != old.planner:
             self._restart(new_brain=True)
         elif (new.effective_mode, new.display, new.confirmations) != (
@@ -317,6 +327,22 @@ class Controller(SpeechControl, QObject):
         """The key the user typed, shown as dots. None when they closed the question."""
         self.prompt.hide()
         return ask_key(f"{API_PROVIDERS[name].title} key", key_question(name, source))
+
+    # ------------------------------------------------------------- updates
+    def _is_idle(self) -> bool:
+        """Nothing is running, being said, asked or read, so Freefall can close and start again without being missed.
+        A spoken conversation counts as going on until "goodbye", however quiet it is."""
+        speaking = self._talking or self._awake or self._overheard_busy or bool(self._overheard_next)
+        about_to = bool(self._spoken_due) or self._hotkey_timer.isActive()
+        showing = self.prompt.isVisible() or self.hud.isVisible() or self.tray.menu.isVisible()
+        asking = QApplication.activeModalWidget() is not None
+        return not (self._busy or speaking or about_to or showing or asking)
+
+    def _on_update_news(self, label: str, text: str, tone: str) -> None:
+        if self._busy or self._talking or self.hud.asking:
+            self._show_said(text)  # one line under what is going on
+        else:
+            self._notice(text, tone=tone, label=label)
 
     # ------------------------------------------------------------- requests
     def _screen_rect(self) -> QRect:

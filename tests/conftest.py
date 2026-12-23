@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from freefall_win import updates
 from freefall_win.api_providers import API_PROVIDERS
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # windows are drawn in memory, never on the desktop
@@ -21,6 +22,19 @@ def screen():
     from PySide6.QtCore import QRect
 
     return QRect(0, 0, 1920, 1080)
+
+
+@pytest.fixture(autouse=True)
+def no_updates(monkeypatch, tmp_path):
+    """No test asks GitHub anything, runs uv or writes in this PC's folder for updates."""
+
+    def refuse(*_args):
+        raise AssertionError("a test tried to reach GitHub or uv")
+
+    monkeypatch.setattr(updates, "_ask", refuse)
+    monkeypatch.setattr(updates, "find_uv", refuse)
+    monkeypatch.setattr(updates, "folder", lambda: tmp_path / "updates")
+    monkeypatch.setattr(updates, "log_path", lambda: tmp_path / "logs" / "update.log")
 
 
 @pytest.fixture(autouse=True)
