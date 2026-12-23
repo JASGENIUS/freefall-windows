@@ -6,6 +6,7 @@ state, and runs on the interface thread like it.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 from collections import deque
@@ -39,6 +40,8 @@ LISTENER_CHECK_MS = 5000  # how often an open microphone is checked for having g
 
 class SpeechControl:
     def _set_up_speech(self) -> None:
+        self._talks = itertools.count(1)
+        self._hearing: set[int] = set()  # what becomes text now and is still wanted
         self._transcribing: int | None = None  # the session something said with the shortcut held was meant for
         self._overheard_busy = False  # something overheard is being transcribed
         self._overheard_s = 0.0  # and how long it was
@@ -113,18 +116,38 @@ class SpeechControl:
 
     def _finish_talking(self) -> None:
         pcm = self.recorder.stop()
-        self.listener.pause(False)
-        if not voice.long_enough(pcm):
+        self.listener.pause(self._phone_talking)
+        if voice.long_enough(pcm):
+            self._to_text(pcm)
+        else:
             self._back_from_talking()
-            return
+            self._next_from_phone()
+
+    def _to_text(self, pcm: bytes) -> int:
+        """What was said with the shortcut or the phone's button held. `_on_talked` gets the words, unless the number
+        this returns is taken out of `_hearing` before."""
         generation = self._transcribing = self._generation
+        talk = next(self._talks)
+        self._hearing.add(talk)
         self._show_busy("Transcribing")
         voice.transcribe_in_background(
             self.settings.speech_model,
             pcm,
-            lambda text: self.incoming.emit(generation, UiEvent(HEARD, text)),
-            lambda why: self.incoming.emit(generation, UiEvent(events.ERROR, why, {"code": VOICE_ERROR})),
+            lambda text: self.incoming.emit(generation, UiEvent(HEARD, text, {"talk": talk})),
+            lambda why: self.incoming.emit(generation, UiEvent(events.ERROR, why, {"code": VOICE_ERROR, "talk": talk})),
         )
+        return talk
+
+    def _call_off_talk(self) -> None:
+        """The task was stopped: what was said before that, and isn't text yet, must not start another one."""
+        self._hearing.clear()
+        self._phone_said.clear()
+
+    def _was_called_off(self, event: UiEvent) -> bool:
+        talk = event.data.get("talk")
+        wanted = talk is None or talk in self._hearing
+        self._hearing.discard(talk)
+        return not wanted
 
     @property
     def _talking(self) -> bool:

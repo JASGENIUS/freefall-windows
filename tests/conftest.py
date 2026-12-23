@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall_win import model_lists, updates, win32
+from freefall_win import model_lists, tailnet, updates, win32
 from freefall_win.api_providers import API_PROVIDERS
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # windows are drawn in memory, never on the desktop
@@ -35,6 +35,16 @@ def no_updates(monkeypatch, tmp_path):
     monkeypatch.setattr(updates, "find_uv", refuse)
     monkeypatch.setattr(updates, "folder", lambda: tmp_path / "updates")
     monkeypatch.setattr(updates, "log_path", lambda: tmp_path / "logs" / "update.log")
+
+
+@pytest.fixture(autouse=True)
+def no_tailscale(monkeypatch):
+    """No test asks this PC's Tailscale anything, or opens a way into the PC."""
+
+    def refuse():
+        raise tailnet.TailnetProblem(tailnet.MISSING, tailnet.DOWNLOAD)
+
+    monkeypatch.setattr(tailnet, "program", refuse)
 
 
 @pytest.fixture(autouse=True)

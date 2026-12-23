@@ -28,6 +28,7 @@ dependencies = [
   "onnx-asr==0.13.0",
   "onnxruntime-directml==1.24.4",
   "numpy==2.5.5",
+  "segno==1.6.6",  # the code the phone scans
   # What the ones above need in turn. An installed copy does not see uv.lock, so without these an update would bring in
   # whatever was published last, tested by nobody. tests/test_check_version.py says when one is missing.
   "annotated-types==0.8.0",
@@ -88,7 +89,7 @@ include = ["freefall_win*"]
 version = { attr = "freefall_win.__version__" }
 
 [tool.setuptools.package-data]
-freefall_win = ["freefall.ico", "ui/art/*.svg"]
+freefall_win = ["freefall.ico", "ui/art/*.svg", "phone_page/*"]
 
 [tool.ruff]
 line-length = 120

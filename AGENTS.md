@@ -18,7 +18,7 @@ Work through the steps in order, in PowerShell. Each command may run in a new sh
 
 - Signing in to Claude Code or Codex, and entering an API key. Never ask for a password, a key or a token, and don't read one from the PC.
 - The two questions the app asks: where pictures of the screen may go (before the first request), and whether it may use the mouse and keyboard (Act mode). Don't answer them, and don't get around them by editing `settings.json`.
-- Turning on Act mode or Always listening.
+- Turning on Act mode, Always listening or **Talk from your phone**. The code for the phone lets their devices use the PC: don't read it, copy it or send it anywhere.
 
 ### 1. Look at what is there
 
@@ -152,6 +152,7 @@ Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech mod
 - `scripts/smoke_pause.py`, `scripts/smoke_steer.py` and `scripts/smoke_api.py` run against the real brain and touch nothing. `scripts/smoke_drive.py` moves the user's mouse: ask first.
 - What the user said or typed goes in `transcript.log`, and only when they turned that on. It never goes in `app.log`.
 - An API key lives in Windows Credential Manager and in the environment of the one brain that needs it. It never goes in the settings, a log, a command line or a message. Tests use made-up keys: `credentials` in `tests/conftest.py` stands in for the real store.
+- The same goes for the key in the phone's code. Whoever passes `phone_server.py` can use the PC, so a change there needs a test that shows who is kept out. No test runs Tailscale: `no_tailscale` in `tests/conftest.py` sees to that.
 - Freefall refuses to use a Claude plan as its built-in planner. Leave that refusal in place. Claude Code drives Freefall through its MCP tools instead.
 - Raise `__version__` in `freefall_win/__init__.py` with every change to the app. A push to `main` that passes the tests becomes a release, and every installed Freefall changes over to it within about an hour, with nobody in between. `scripts/check_version.py` says whether the version has to go up.
 - Installed copies rely on some things of the version they change to. If one of these goes, no copy can update to it, or each one goes back to the old version:

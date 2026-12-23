@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Freefall</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f6f6f6" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#1e1e1e" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Freefall">
+    <link rel="icon" href="/icon.png">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="stylesheet" href="/page.css">
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <main id="card" aria-live="polite">
+      <h1 id="title">Freefall</h1>
+      <p id="line"></p>
+      <p id="text"></p>
+    </main>
+    <footer>
+      <div id="question" hidden>
+        <button id="yes" class="wide solid">Allow</button>
+        <button id="no" class="wide">Don't allow</button>
+      </div>
+      <button id="talk" disabled><span id="level"></span><span id="word">Connecting</span></button>
+      <button id="stop" class="away">Stop the task</button>
+    </footer>
+    <noscript>This page needs JavaScript.</noscript>
+  </body>
+</html>

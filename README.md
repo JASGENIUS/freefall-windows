@@ -86,6 +86,21 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 
 **It waits for you.** With Claude Code, clicking or typing in Act mode while Freefall works pauses it. Clicks on Freefall's own windows don't count. When you have left the mouse buttons and keyboard alone for a second and a half, it looks at the screen again and carries on. If you are still busy after two minutes, it stops. With any other planner, your click or key press stops the task.
 
+## Talk from your phone
+
+Your phone becomes a walkie-talkie: hold the button, say what you want done, let go. Your PC does it, and the phone shows the same card as the PC, with a button to stop and one to answer when Freefall asks.
+
+It goes over [Tailscale](https://tailscale.com/download), which is free for personal use and connects your own devices to each other. A phone's browser only gives a page the microphone over HTTPS, and Tailscale takes care of that. It also works away from home.
+
+1. Install Tailscale on the PC and on the phone, and sign in to the same account on both.
+2. Right-click the tray icon, **Talk from your phone**, and turn the switch on. If Tailscale needs something first, such as HTTPS for your account, the page says so and takes you there.
+3. Scan the code with the phone's camera, and allow the microphone when the phone asks.
+4. Put the page on your home screen, so that you don't have to scan again.
+
+The PC has to be on and unlocked, with Freefall running. Whether it clicks and types is up to the mode it is in, Watch or Act. While you hold the button, always listening on the PC is paused, so nothing is done twice.
+
+**Who can use it.** Only devices signed in to your own Tailscale account, and only with the code. Don't share the code: turn the switch off and it is worth nothing any more, on again and there is a new one. The page is never on the open internet, and Freefall leaves other things you share with Tailscale as they are.
+
 ## Planning with an API key
 
 Right-click the tray icon, open **Settings**, pick the service on the left and add your key. Then pick a model from the list and click **Plan with** (the service). In a terminal, `freefall-win-setup --key gemini` asks for the key too.
@@ -115,6 +130,7 @@ API keys are new in version 0.2.0. All seven services pass a check against a sta
 - Between requests, Freefall takes no pictures of your screen. It takes one each time it starts or changes mode, for its own brain on your PC. That one goes nowhere else.
 - While it works on a request, pictures of the screen and your request go to the planner you chose: Anthropic through your Claude Code, OpenAI through your Codex CLI, or the service whose API key you use. Freefall asks before the first time. It sends them nowhere else.
 - What you say is turned into text on your PC. With **Always listening** on, nothing you say is sent until someone says the wake word. From then until "goodbye", every sentence said in the room is a request and goes to the planner with pictures of the screen.
+- What you say into your phone goes to your PC, encrypted by Tailscale, and becomes text there like the rest. Neither the phone's page nor the PC keeps the sound. The phone also gets what the card on the PC shows. This is off until you turn it on.
 - Freefall asks GitHub for the newest version soon after it starts and once an hour. An update comes from GitHub, and the packages it needs from PyPI. They see your internet address, as with any download, but Freefall tells them nothing about you or what you do. Turn off **Update automatically** to stop it.
 - `app.log` records what kind of thing happened and when. It leaves out what you said, what was typed and what was on screen. `"transcript": true` in the settings keeps the words too, in a separate file, for finding out what went wrong.
 
@@ -123,6 +139,7 @@ API keys are new in version 0.2.0. All seven services pass a check against a sta
 - Text on the screen can try to give the planner orders. It is told to ignore them, and a safety gate checks each step, but neither is a guarantee. Don't let it work unattended on pages you don't trust, or where it is signed in to something important.
 - **Ask before risky steps** is on by default, so in Act mode it asks before most typing and Enter presses. Turn it off in the tray menu if you accept the risk. It still asks before closing an app or window.
 - During a spoken conversation Freefall can't tell you from someone else in the room or from a video. Say "goodbye" before you take a call.
+- Whoever has your unlocked phone with the page on it can use your PC. If you lose the phone, turn **Talk from your phone** off, or remove the phone in Tailscale.
 - It can't act in windows that run as administrator, or on the lock screen.
 - An update is new code from this repository, and it can do all that Freefall can. A release is only made after the tests pass, but you still trust whoever can publish here. If you would rather read the changes first, turn off **Update automatically**.
 
@@ -147,7 +164,7 @@ With **Always listening** on:
 
 ## Settings
 
-Right-click the tray icon and open **Settings**. It has a page for each planner, with its key and its model, a **General** page for the shortcut, the mode, the display, the wake word, updates and the log, and a **Pointer** page. What you change there counts at once. The settings close when a task starts, so that the planner can't click on them.
+Right-click the tray icon and open **Settings**. It has a page for each planner, with its key and its model, a **General** page for the shortcut, the mode, the display, the wake word, updates and the log, a **Pointer** page and a **Phone** page. What you change there counts at once. The settings close when a task starts, so that the planner can't click on them.
 
 They are kept in `%APPDATA%\Freefall\settings.json`. If you change the file by hand, restart Freefall. Its names for what isn't plain from the window:
 
@@ -161,6 +178,7 @@ They are kept in `%APPDATA%\Freefall\settings.json`. If you change the file by h
 | `pointer`, `pointer_colour` | `parachute`, `white` | Freefall's own pointer |
 | `transcript` | `false` | the log of requests and answers, `transcript.log` |
 | `auto_update` | `true` | **Update automatically** |
+| `phone`, `phone_port` | `false`, none | **Talk from your phone**, and the port it had last, so that the phone finds it again |
 
 Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 
@@ -173,6 +191,7 @@ Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 - **"Check the key in Freefall's settings".** The service refused the key. Copy it again from the service's own page.
 - **It says another account can change Claude Code or Codex.** Freefall refuses a planner that another user on the PC could replace. Install it for your own user.
 - **It doesn't update.** Pick **Check for updates** in the tray menu; the card says what is in the way. `update.log`, beside the other logs, has the details.
+- **The phone says "Can't reach your PC".** Is the PC on, with Freefall running? Tailscale has to be on at both ends. The Phone page in the settings says what is missing on the PC.
 - **It doesn't react to your voice.** Set `"transcript": true`, say a request and read `transcript.log`. No new line means the microphone heard nothing.
 
 ## How it works
@@ -191,8 +210,12 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `pause.py`, `pointer_loan.py`, `user_watch.py` | staying out of the user's way |
 | `claude_engine.py` | runs Claude Code as the planner |
 | `steering.py` | what you say while it works: change the task, or wait in the queue |
+| `phone_control.py` | what is said into the phone, and what the phone gets to see |
+| `phone_server.py`, `phone_page/` | the page on the phone, the small server behind it, and who gets in |
+| `phone_link.py`, `tailnet.py` | keeping the way for the phone open, through Tailscale |
 | `brain.py`, `brainproc.py` | start and stop the brain |
 | `api_providers.py`, `api_keys.py` | the services you can use a key for, and where the keys are kept |
+| `credentials.py` | Windows' own store for the keys |
 | `model_lists.py` | which models a service has, for the settings window |
 | `api_brain.py` | NVIDIA's models, and other additions to the brain for API keys |
 | `codex_win.py`, `trust_win.py` | who may replace the planner's program |

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from .. import settings, win32
 from . import theme
 from .general_page import GeneralPage
+from .phone_page import PhonePage
 from .planner_page import PlannerPage
 from .pointer_page import PointerPage
 from .widgets import app_icon
@@ -28,7 +29,7 @@ SIZE = (840, 700)
 RAIL_WIDTH = 196
 ROW_HEIGHT = 36
 TICK = 14
-GENERAL, POINTER = "general", "pointer"
+GENERAL, POINTER, PHONE = "general", "pointer", "phone"
 PAGE = Qt.ItemDataRole.UserRole
 IN_USE = PAGE + 1
 
@@ -58,13 +59,14 @@ class SettingsWindow(QWidget):
         self.general = GeneralPage(display_count)
         self.planner = PlannerPage()
         self.pointer = PointerPage()
+        self.phone = PhonePage()
         self.pages = QListWidget()
         self.pages.setAccessibleName("Pages")
         self.pages.setObjectName("rail")
         self.pages.setFixedWidth(RAIL_WIDTH)
         self.pages.setFont(theme.text_font(14))
         self.pages.setItemDelegate(Rail(self.pages))
-        own = ((GENERAL, "General"), (POINTER, "Pointer"), ("", "Who plans"))
+        own = ((GENERAL, "General"), (POINTER, "Pointer"), (PHONE, "Phone"), ("", "Who plans"))
         for page, name in (*own, *settings.PLANNER_NAMES.items()):
             item = QListWidgetItem(name)
             item.setData(PAGE, page)
@@ -75,7 +77,7 @@ class SettingsWindow(QWidget):
             self.pages.addItem(item)
         self.pages.currentItemChanged.connect(lambda *_: self._show_page())
         self.stack = QStackedWidget()
-        for page in (self.general, self.pointer):
+        for page in (self.general, self.pointer, self.phone):
             self.stack.addWidget(self._scrolling(page))
         self.stack.addWidget(self.planner)
         layout = QHBoxLayout(self)
@@ -120,6 +122,7 @@ class SettingsWindow(QWidget):
         self._current = current
         self.general.show_settings(current)
         self.pointer.show_settings(current)
+        self.phone.show_settings(current)
         for index in range(self.pages.count()):  # the planner in use stands out
             item = self.pages.item(index)
             if item.data(PAGE):
@@ -130,7 +133,7 @@ class SettingsWindow(QWidget):
             self._show_page()
 
     def _show_page(self) -> None:
-        own = (GENERAL, POINTER)
+        own = (GENERAL, POINTER, PHONE)
         self.stack.setCurrentIndex(own.index(self.page) if self.page in own else len(own))
         if self.page not in own:
             self.planner.show_planner(self.page, self._current)

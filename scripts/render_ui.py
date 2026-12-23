@@ -11,7 +11,8 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
-from freefall_win import api_keys, model_lists, protocol, settings, win32
+from freefall_win import api_keys, model_lists, phone_link, protocol, settings, win32
+from freefall_win.phone_link import LinkState
 from freefall_win.report import key_question
 from freefall_win.ui import theme
 from freefall_win.ui.agent_cursor import AgentCursor
@@ -123,8 +124,10 @@ def small_ones() -> list[QPixmap]:
 
 def windows() -> None:
     window = SettingsWindow(2)
-    for page in ("general", "pointer", "claude", "openrouter", "codex"):
-        window.show_settings(ACTING)
+    code = f"https://my-pc.example.ts.net:8720/#{'made-up-' * 5}key"
+    window.phone.show_link(LinkState(phone_link.OPEN, code, 8720))
+    for page in ("general", "pointer", "phone", "claude", "openrouter", "codex"):
+        window.show_settings(ACTING.with_(phone=True))
         window.open(page, SCREEN)
         time.sleep(0.2)  # the list comes from a thread
         picture(window).save(str(out / f"settings-{page}.png"))

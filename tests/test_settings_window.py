@@ -60,7 +60,8 @@ def test_every_planner_has_a_page_and_the_one_in_use_stands_out(window):
     show(window, GENERAL, planner="gemini")
 
     items = [window.pages.item(i) for i in range(window.pages.count())]
-    assert [item.text() for item in items] == ["General", "Pointer", "Who plans", *settings.PLANNER_NAMES.values()]
+    names = [item.text() for item in items]
+    assert names == ["General", "Pointer", "Phone", "Who plans", *settings.PLANNER_NAMES.values()]
     assert [item.text() for item in items if item.data(IN_USE)] == ["Gemini"]
 
 

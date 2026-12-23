@@ -61,6 +61,8 @@ class Settings:
     auto_update: bool = True  # look for a newer version by itself, and change to it when nothing is running
     pointer: str = DEFAULT_POINTER
     pointer_colour: str = DEFAULT_POINTER_COLOUR
+    phone: bool = False  # the user's phone can be used to talk to Freefall
+    phone_port: int = 0  # where it found the page last time. 0: not picked yet
 
     def with_(self, **changes: Any) -> Settings:
         return replace(self, **changes)
@@ -146,6 +148,7 @@ def from_mapping(raw: object) -> Settings:
     claude_model = raw.get("claude_model")
     wake_word = raw.get("wake_word")
     pointer, colour = raw.get("pointer"), raw.get("pointer_colour")
+    port = raw.get("phone_port")
     return Settings(
         planner=planner if planner in PLANNERS else defaults.planner,
         mode=mode if mode in protocol.MODES else defaults.mode,
@@ -165,6 +168,8 @@ def from_mapping(raw: object) -> Settings:
         auto_update=raw.get("auto_update") is not False,
         pointer=pointer if isinstance(pointer, str) and pointer in POINTERS else defaults.pointer,
         pointer_colour=colour if colour in POINTER_COLOURS else defaults.pointer_colour,
+        phone=raw.get("phone") is True,
+        phone_port=port if type(port) is int and 1024 <= port <= 65535 else defaults.phone_port,
     )
 
 

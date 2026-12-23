@@ -14,6 +14,7 @@ from .api_providers import API_PROVIDERS
 from .claude_engine import LOOKING, ClaudeHost, ClaudeRun
 from .claude_engine import SOURCE as SOURCE_CLAUDE
 from .events import UiEvent
+from .phone_control import PhoneControl
 from .progress import LOOK, Progress, step_words
 from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, key_question, log_line, outcome, recipient_question
 from .session import HELD_BACK, SessionConfig, pointer_home
@@ -26,7 +27,7 @@ from .ui.key_dialog import ask_key
 from .ui.listening_pill import Pills
 from .ui.prompt_bar import PromptBar
 from .ui.screens import work_area
-from .ui.settings_window import SettingsWindow
+from .ui.settings_window import PHONE, SettingsWindow
 from .ui.tray import Tray
 from .updater import Updater
 
@@ -56,9 +57,12 @@ def brain_spec(current: settings.Settings) -> brainproc.BrainSpec:
     return brainproc.BrainSpec(current.brain_provider, key_env=provider.key_env, key=key)
 
 
-class Controller(SpeechControl, QObject):
+class Controller(SpeechControl, PhoneControl, QObject):
     incoming = Signal(int, object)  # (generation, UiEvent) from any thread
     listened = Signal(str, object)  # (AUDIO, sound) or (WORDS, text) from the always-listening threads
+
+    phoned = Signal(str, object)  # what a phone asks for, from the threads of its server
+    phone_link_changed = Signal(object)  # LinkState, from the thread that keeps the way for it open
 
     def __init__(self, app: QApplication) -> None:
         super().__init__()
@@ -101,6 +105,7 @@ class Controller(SpeechControl, QObject):
         self._hotkey_key = 0
         self._first_request = ""
         self._hotkey_filter = HotkeyFilter(self._hotkey_pressed)
+        self._set_up_phone()
         self._connect()
 
     def _connect(self) -> None:
@@ -117,6 +122,7 @@ class Controller(SpeechControl, QObject):
         self.tray.quit_requested.connect(self.quit)
         self.tray.planner_chosen.connect(self._choose_planner)
         self.tray.settings_requested.connect(self.open_settings)
+        self.tray.phone_requested.connect(lambda: self.open_settings(PHONE))
         self.tray.mode_chosen.connect(self._choose_mode)
         self.tray.display_chosen.connect(lambda n: self._apply(self.settings.with_(display=n)))
         self.tray.confirmations_chosen.connect(self._choose_confirmations)
@@ -157,6 +163,8 @@ class Controller(SpeechControl, QObject):
         self._speech_waits = True
         self._set_listening()
         self._restart(new_brain=True)
+        if self.settings.phone:
+            self._set_phone()
         self.updater.start(self.settings.auto_update)
 
     def quit(self) -> None:
@@ -173,6 +181,7 @@ class Controller(SpeechControl, QObject):
         self._pills.hide()
         self.window.hide()
         self.listener.stop()
+        self.phone.close()
         with self._restarting:  # a start-up in flight finishes first, so its brain is stopped too
             self._shut_down(stop_brain=True)
         self.tray.hide()
@@ -247,6 +256,7 @@ class Controller(SpeechControl, QObject):
         current = self.settings
         self._down = ""
         self._drop_waiting()  # said for the session that is ending, in the mode it had
+        self._call_off_talk()
         if self._busy:  # the task in progress ends with its session
             self._busy = False
             self.hud.hide()
@@ -310,6 +320,8 @@ class Controller(SpeechControl, QObject):
         self._show_settings()
         if new.listening != old.listening:
             self._set_listening()
+        if new.phone != old.phone:
+            self._set_phone()
         self.updater.set_automatic(new.auto_update)
         if new.brain_provider != old.brain_provider:
             self._restart(new_brain=True)
@@ -420,6 +432,7 @@ class Controller(SpeechControl, QObject):
         """Nothing is running, being said, asked or read, so Freefall can close and start again without being missed.
         A spoken conversation counts as going on until "goodbye", however quiet it is."""
         speaking = self._talking or self._awake or self._overheard_busy or bool(self._overheard_next)
+        speaking = speaking or self._phone_talking or bool(self._phone_said)
         about_to = bool(self._spoken_due) or self._hotkey_timer.isActive()
         windows = (self.prompt, self.hud, self.window, self.tray.menu)
         showing = any(window.isVisible() for window in windows)
@@ -499,6 +512,7 @@ class Controller(SpeechControl, QObject):
 
     def stop(self) -> None:
         self._drop_waiting()
+        self._call_off_talk()
         claude, runner = self._claude, self._runner
         if runner is not None:
             runner.stop_task()  # first: ending Claude Code can take seconds, and typing would go on meanwhile
@@ -510,6 +524,7 @@ class Controller(SpeechControl, QObject):
             self._runner.confirm(confirm_id, approved)
         if self._busy:
             self.hud.show_busy("Working" if approved else "Thinking")
+        self._next_from_phone()
 
     def _notice(self, text: str, *, tone: str = "error", label: str = "Problem") -> None:
         self.hud.set_screen(self._screen_rect())
@@ -594,7 +609,7 @@ class Controller(SpeechControl, QObject):
                 if self._busy:
                     self.cursor.point_at(float(event.data["x"]), float(event.data["y"]))
             case events.ERROR if event.data.get("code") == VOICE_ERROR:
-                self._back_from_talking(event.text)
+                self._back_from_talking("" if self._was_called_off(event) else event.text)
             case events.ERROR:
                 self._problem = event.text
                 if event.data.get("code") == NO_BRAIN:
@@ -613,11 +628,16 @@ class Controller(SpeechControl, QObject):
                 if not self._stopped:  # the first one says why; ending Claude Code only adds "Stopped."
                     self._stopped, self._problem = True, event.text
                     self._drop_waiting()  # what is said after the stop is a new request
+                    self._call_off_talk()
                 self._paused = False
                 if claude_active:
                     self._claude.stop()
             case _ if event.kind == HEARD:
-                self._on_talked(event.text)
+                if self._was_called_off(event):
+                    self._back_from_talking()
+                else:
+                    self._on_talked(event.text)
+        self._next_from_phone()  # a sentence before it is through, or a question that was in its way is gone
 
     def _show_paused(self, paused: bool, why: str) -> None:
         self._paused = paused and self._busy

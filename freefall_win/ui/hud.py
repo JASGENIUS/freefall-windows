@@ -8,6 +8,7 @@ a click aimed at something underneath can never land on one of its buttons.
 from __future__ import annotations
 
 import re
+from dataclasses import asdict, dataclass, replace
 
 from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetrics
@@ -34,6 +35,21 @@ CHUTE = 26
 BODY_WIDTH = theme.HUD_WIDTH - 2 * SIDE - CHUTE - BESIDE
 
 
+@dataclass(frozen=True)
+class Card:
+    """What the card says, for showing it somewhere else too."""
+
+    kind: str = "none"  # or "busy", "listening", "asking", "result"
+    title: str = ""
+    line: str = ""
+    text: str = ""
+    signal: str = ""  # one of theme.SIGNALS
+    id: str = ""  # of the question
+
+    def as_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
 def hide_delay_ms(text: str) -> int:
     """How long a finished card stays: longer for a longer answer."""
     return min(HIDE_MAX_MS, HIDE_BASE_MS + HIDE_PER_CHAR_MS * len(text))
@@ -50,6 +66,7 @@ def _label(font: QFont, name: str = "") -> QLabel:
 
 class Hud(FloatingPanel):
     confirm_answered = Signal(str, bool)
+    says = Signal(object)  # the Card, each time it is another one
 
     def __init__(self) -> None:
         super().__init__(theme.HUD_WIDTH, takes_focus=False, chute=CHUTE)
@@ -59,6 +76,8 @@ class Hud(FloatingPanel):
         self._busy = False
         self._hinting = False  # the line under the title says how to talk
         self._action = ""
+        self._line = ""  # the line under the title, whole: the card cuts it to its width
+        self.card = Card()
 
         self.state = _label(theme.title_font(17))
         self.step = _label(theme.text_font(13), "soft")
@@ -148,6 +167,8 @@ class Hud(FloatingPanel):
             self._hinting = False
             self.step.clear()
         self.step.setVisible(bool(self.step.text()))  # a question was in its place
+        line = self._line if self.step.text() else ""
+        self._say(Card("busy", self.state.text(), line, signal=theme.YOUR_TURN if label == PAUSED else theme.AT_WORK))
         self._present(click_through=True)
 
     def show_action(self, words: str, steps: int) -> None:
@@ -157,6 +178,7 @@ class Hud(FloatingPanel):
             self._action = words
             if self._busy:
                 self.state.setText(words)
+                self._say(replace(self.card, title=words))
 
     def show_listening(self) -> None:
         self._hide_timer.stop()
@@ -166,6 +188,7 @@ class Hud(FloatingPanel):
         self._set_busy(False)
         self.show_step(TALK_HINT)
         self._hinting = True
+        self._say(Card("listening", self.state.text()))
         self._present(click_through=True)
 
     def show_step(self, line: str) -> None:
@@ -173,6 +196,8 @@ class Hud(FloatingPanel):
         self.step.setText(metrics.elidedText(line, Qt.TextElideMode.ElideRight, BODY_WIDTH))
         self.step.show()
         self._relayout()
+        self._line = line
+        self._say(replace(self.card, line=line))
 
     def show_result(self, label: str, text: str, tone: str) -> None:
         """The task is over: show the answer and let the card be clicked again."""
@@ -184,6 +209,7 @@ class Hud(FloatingPanel):
         if text:
             self.body.setText(text[:MAX_BODY_CHARS])
             self.body.show()
+        self._say(Card("result", label, text=text, signal=theme.TONES[tone]))
         self._present(click_through=False)
         self._hide_timer.start(hide_delay_ms(text))
 
@@ -199,6 +225,7 @@ class Hud(FloatingPanel):
         self.body.setText(self._to_agree_to(summary))
         self.body.show()
         self.confirm_row.show()
+        self._say(Card("asking", QUESTION, text=summary, signal=theme.YOUR_TURN, id=confirm_id))
         self._show_countdown()
         if self._seconds_left > 0:  # no countdown given: the brain keeps its own time limit
             self._countdown_timer.start()
@@ -222,11 +249,22 @@ class Hud(FloatingPanel):
         self._busy = busy
         self.work_row.setVisible(busy)
 
+    def _say(self, card: Card) -> None:
+        if card != self.card:
+            self.card = card
+            self.says.emit(card)
+
+    def answer(self, confirm_id: str, approved: bool) -> None:
+        """An answer from somewhere else. It only counts for the question that is up now."""
+        if confirm_id and confirm_id == self._confirm_id:
+            self._answer(approved)
+
     def _answer(self, approved: bool) -> None:
         confirm_id = self._confirm_id
         self._end_confirm()
         if confirm_id is not None:
             self.body.hide()
+            self._say(Card())
             self.confirm_answered.emit(confirm_id, approved)
 
     def _end_confirm(self) -> None:
@@ -260,6 +298,11 @@ class Hud(FloatingPanel):
             self._relayout()  # a window that was never shown ignores the first move
         if win32.IS_WINDOWS:
             win32.set_click_through(int(self.winId()), click_through)
+
+    def hideEvent(self, event) -> None:
+        if self.card.kind != "result":  # an answer can still be read elsewhere once it is gone from here
+            self._say(Card())
+        super().hideEvent(event)
 
     def enterEvent(self, event) -> None:
         self._hide_timer.stop()  # reading it: stay

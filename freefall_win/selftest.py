@@ -18,7 +18,7 @@ def main() -> int:
     os.environ["QT_QPA_PLATFORM"] = "offscreen"  # windows are drawn in memory, never on the desktop
     from PySide6.QtWidgets import QApplication
 
-    from . import __version__, brainproc, update_helper
+    from . import __version__, brainproc, phone_server, update_helper
     from .controller import Controller
     from .ui import theme
 
@@ -26,6 +26,8 @@ def main() -> int:
     theme.dress(app)
     if missing := theme.missing_pictures():
         raise RuntimeError(f"pictures of the controls are missing: {', '.join(missing)}")
+    if missing := phone_server.missing_files():
+        raise RuntimeError(f"files of the phone's page are missing: {', '.join(missing)}")
     controller = Controller(app)  # every window, the tray menu and all that they need
     if not Path(update_helper.__file__).is_file():
         raise RuntimeError("the update helper is missing: this version could never be updated")
