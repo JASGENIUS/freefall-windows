@@ -7,11 +7,16 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from .. import __version__, protocol, settings
-from ..api_providers import API_PROVIDERS
 from .widgets import app_icon
 
 CHECK_FOR_UPDATES = "Check for updates"
 MODE_NAMES = {protocol.MODE_DRY_RUN: "Watch (plan only)", protocol.MODE_DRIVE: "Act (mouse and keyboard)"}
+
+
+def display_names(count: int) -> dict[int, str]:
+    """What each choice of display is called, by its value in the settings."""
+    names = {settings.DISPLAY_ALL: "All displays", 0: "The one the pointer is on"}
+    return names | {n: f"Display {n}" for n in range(1, count + 1)}
 
 
 class Tray(QSystemTrayIcon):
@@ -20,7 +25,7 @@ class Tray(QSystemTrayIcon):
     restart_requested = Signal()
     quit_requested = Signal()
     planner_chosen = Signal(str)
-    key_requested = Signal(str)  # the service whose API key to change
+    settings_requested = Signal()
     mode_chosen = Signal(str)
     display_chosen = Signal(int)
     confirmations_chosen = Signal(bool)
@@ -37,17 +42,16 @@ class Tray(QSystemTrayIcon):
         self.stop_action.triggered.connect(self.stop_requested)
         self.menu.addSeparator()
         self._planners = self._choices("Planner", settings.PLANNER_NAMES, self.planner_chosen)
-        self._keys = self._key_menu()
         self._modes = self._choices("Mode", MODE_NAMES, self.mode_chosen)
-        displays = {settings.DISPLAY_ALL: "All displays", 0: "The one the pointer is on"}
-        displays |= {n: f"Display {n}" for n in range(1, display_count + 1)}
-        self._displays = self._choices("Display", displays, self.display_chosen)
+        self._displays = self._choices("Display", display_names(display_count), self.display_chosen)
         self.listening_action = self.menu.addAction("Always listening")
         self.listening_action.setCheckable(True)
         self.listening_action.triggered.connect(self.listening_chosen)
         self.confirmations_action = self.menu.addAction("Ask before risky steps")
         self.confirmations_action.setCheckable(True)
         self.confirmations_action.triggered.connect(self.confirmations_chosen)
+        self.settings_action = self.menu.addAction("Settings...")
+        self.settings_action.triggered.connect(self.settings_requested)
         self.menu.addSeparator()
         self.version_action = self.menu.addAction(f"Version {__version__}")
         self.version_action.setEnabled(False)  # only there to be read
@@ -72,13 +76,6 @@ class Tray(QSystemTrayIcon):
             group.addAction(action)
             submenu.addAction(action)
             actions[value] = action
-        return actions
-
-    def _key_menu(self) -> dict[str, QAction]:
-        submenu = self.menu.addMenu("API keys")
-        actions = {name: submenu.addAction(f"{provider.title}...") for name, provider in API_PROVIDERS.items()}
-        for name, action in actions.items():
-            action.triggered.connect(lambda _checked=False, n=name: self.key_requested.emit(n))
         return actions
 
     def show_settings(self, current: settings.Settings) -> None:

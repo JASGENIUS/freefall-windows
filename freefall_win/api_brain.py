@@ -29,8 +29,8 @@ ON_THE_GRID = re.compile(r"nemotron-3\.5-super-vl|minimax-m3|qwen4|gemma-[34]|de
 NO_THINKING = re.compile(r"nemotron-3\.5-super-vl")
 THINKING_ROOM = 2048
 
-KEY_ADVICE = "Check the key under API keys in Freefall's tray menu."
-MODEL_ADVICE = " Set another model for this service under api_models in Freefall's settings.json."
+KEY_ADVICE = "Check the key in Freefall's settings. They are in the tray menu."
+MODEL_ADVICE = " Pick another model in Freefall's settings. They are in the tray menu."
 REFUSED_KEY = re.compile(r"api[ _-]?key", re.IGNORECASE)
 
 OPEN, CLOSE = "<think>", "</think>"

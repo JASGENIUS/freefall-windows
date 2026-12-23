@@ -180,6 +180,7 @@ def world(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(win32, "hide_from_capture", lambda _hwnd: None)
     monkeypatch.setattr(win32, "foreground_window", lambda: 0)
     monkeypatch.setattr(win32, "restore_foreground", lambda _hwnd: None)
+    monkeypatch.setattr(win32, "take_foreground", lambda _hwnd: True)
     monkeypatch.setattr(win32, "register_hotkey", lambda *_a: world.hotkey_free)
     monkeypatch.setattr(win32, "unregister_hotkey", lambda _id: None)
     monkeypatch.setattr(win32, "key_is_down", lambda _vk: world.key_down)

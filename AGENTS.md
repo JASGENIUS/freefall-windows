@@ -94,7 +94,7 @@ If the user wants to plan with an API key, ask them to run this in a terminal of
 & (Join-Path (uv tool dir --bin) 'freefall-win-setup.exe') --key gemini
 ```
 
-They can also do it later in the tray menu, under **API keys**. Either way they pick the service under **Planner** in the same menu.
+They can also do it later: right-click the tray icon, **Settings**, then the service. The model is picked there too.
 
 ### 6. Check it
 

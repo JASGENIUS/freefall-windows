@@ -24,6 +24,7 @@ from .ui.key_dialog import ask_key
 from .ui.listening_pill import Pills
 from .ui.prompt_bar import PromptBar
 from .ui.screens import work_area
+from .ui.settings_window import SettingsWindow
 from .ui.tray import Tray
 from .updater import Updater
 
@@ -48,7 +49,7 @@ def brain_spec(current: settings.Settings) -> brainproc.BrainSpec:
     key, _source = api_keys.look_up(provider.name)
     if not key:
         raise brainproc.BrainError(
-            f"There is no key for {provider.title} yet. Add one under API keys in Freefall's tray menu."
+            f"There is no key for {provider.title} yet. Add one in Freefall's settings. They are in the tray menu."
         )
     return brainproc.BrainSpec(current.brain_provider, key_env=provider.key_env, key=key)
 
@@ -67,6 +68,7 @@ class Controller(SpeechControl, QObject):
         self._pills = Pills()
         self.pill = self._pills.all[0]
         self.tray = Tray(len(QGuiApplication.screens()))
+        self.window = SettingsWindow(len(QGuiApplication.screens()))
         self.recorder = voice.Recorder()
         self.listener = voice.Listener(lambda pcm: self.listened.emit(AUDIO, pcm))
         self._set_up_speech()
@@ -110,16 +112,33 @@ class Controller(SpeechControl, QObject):
         self.tray.restart_requested.connect(lambda: self._restart(new_brain=True))
         self.tray.quit_requested.connect(self.quit)
         self.tray.planner_chosen.connect(self._choose_planner)
-        self.tray.key_requested.connect(self._change_key)
+        self.tray.settings_requested.connect(self.open_settings)
         self.tray.mode_chosen.connect(self._choose_mode)
         self.tray.display_chosen.connect(lambda n: self._apply(self.settings.with_(display=n)))
         self.tray.confirmations_chosen.connect(self._choose_confirmations)
         self.tray.listening_chosen.connect(lambda on: self._apply(self.settings.with_(listening=on)))
         self.tray.auto_update_chosen.connect(lambda on: self._apply(self.settings.with_(auto_update=on)))
         self.tray.update_requested.connect(self.updater.ask)
+        self._connect_window()
         self.updater.said.connect(self._on_update_news)
         self.updater.offered.connect(self.tray.offer_update)
         self.updater.leaving.connect(self.quit)
+
+    def _connect_window(self) -> None:
+        """Wire the settings window. It asks for the same changes as the tray, and a few more."""
+        planner, general = self.window.planner, self.window.general
+        planner.chosen.connect(lambda name, model: self._apply(self.settings.planning_with(name, model)))
+        planner.key_requested.connect(self._change_key)
+        planner.key_removed.connect(self._forget_key)
+        general.hotkey_chosen.connect(self._change_hotkey)
+        general.mode_chosen.connect(self._choose_mode)
+        general.display_chosen.connect(lambda n: self._apply(self.settings.with_(display=n)))
+        general.confirmations_chosen.connect(self._choose_confirmations)
+        general.listening_chosen.connect(lambda on: self._apply(self.settings.with_(listening=on)))
+        general.wake_word_chosen.connect(lambda word: self._apply(self.settings.with_(wake_word=word)))
+        general.auto_update_chosen.connect(lambda on: self._apply(self.settings.with_(auto_update=on)))
+        general.transcript_chosen.connect(lambda on: self._apply(self.settings.with_(transcript=on)))
+        general.update_requested.connect(self.updater.ask)
 
     # ------------------------------------------------------------- start and stop
     def start(self, first_request: str = "") -> None:
@@ -145,6 +164,7 @@ class Controller(SpeechControl, QObject):
         self._listener_check.stop()
         self._pill_timer.stop()
         self._pills.hide()
+        self.window.hide()
         self.listener.stop()
         with self._restarting:  # a start-up in flight finishes first, so its brain is stopped too
             self._shut_down(stop_brain=True)
@@ -159,14 +179,42 @@ class Controller(SpeechControl, QObject):
         except ValueError as exc:
             self._notice(f"The shortcut {self.settings.hotkey!r} is not valid: {exc}. Use the tray icon instead.")
             return
-        self.app.installNativeEventFilter(self._hotkey_filter)
-        if win32.register_hotkey(HOTKEY_ID, modifiers, key):
-            self._hotkey_key = key
-        else:
+        if not self._take_hotkey(modifiers, key):
             self._notice(
                 f"Another program already uses {self.settings.hotkey.title()}. Click the tray icon to ask Freefall, "
-                'or change "hotkey" in settings.json.'
+                "or pick another shortcut in its settings."
             )
+
+    def _take_hotkey(self, modifiers: int, key: int) -> bool:
+        """Listen for this shortcut. False when another program has it."""
+        self.app.installNativeEventFilter(self._hotkey_filter)  # once is enough, and again does no harm
+        if not win32.register_hotkey(HOTKEY_ID, modifiers, key):
+            return False
+        self._hotkey_key = key
+        return True
+
+    def _change_hotkey(self, typed: str) -> None:
+        """Another shortcut, from now on. The old one stays when Windows does not give us the new one."""
+        try:
+            modifiers, key = win32.parse_hotkey(typed)
+        except ValueError:
+            problem = "Use Space, Enter, Tab, F1 to F4, a letter or a number, with Ctrl, Alt, Shift or Win."
+        else:
+            if win32.is_in_the_way(modifiers, key):
+                self._show_settings()
+                self.window.general.say_about_hotkey(
+                    f"{typed.title()} is used for other things. Hold two of Ctrl, Alt, Shift and Win, or use Space."
+                )
+                return
+            win32.unregister_hotkey(HOTKEY_ID)
+            if self._take_hotkey(modifiers, key):
+                self._apply(self.settings.with_(hotkey=typed))
+                self.window.general.say_about_hotkey(f"{typed.title()} opens Freefall now. Hold it to talk.")
+                return
+            self._register_hotkey()
+            problem = f"Another program already uses {typed.title()}."
+        self._show_settings()
+        self.window.general.say_about_hotkey(problem)
 
     def _shut_down(self, *, stop_brain: bool) -> None:
         with self._lifecycle:
@@ -230,7 +278,18 @@ class Controller(SpeechControl, QObject):
             self._brain, self._runner = brain, runner
 
     # ------------------------------------------------------------- settings
+    def open_settings(self, page: str = "") -> None:
+        """The settings window, on the page of the planner in use unless another is named. Never beside a running
+        task: a planner that clicks and types must not find its own switches on the screen."""
+        if self._busy:
+            self._show_said("Settings open after this task.")
+            return
+        self.prompt.hide()
+        self.window.show_settings(self.settings)
+        self.window.open(page or self.settings.planner, self._screen_rect())
+
     def _show_settings(self) -> None:
+        self.window.show_settings(self.settings)
         self.prompt.show_settings(self.settings)
         self.tray.show_settings(self.settings)
         self.hud.set_planner(settings.PLANNER_NAMES[self.settings.planner])
@@ -245,7 +304,7 @@ class Controller(SpeechControl, QObject):
         if new.listening != old.listening:
             self._set_listening()
         self.updater.set_automatic(new.auto_update)
-        if new.planner != old.planner:
+        if new.brain_provider != old.brain_provider:
             self._restart(new_brain=True)
         elif (new.effective_mode, new.display, new.confirmations) != (
             old.effective_mode,
@@ -253,6 +312,8 @@ class Controller(SpeechControl, QObject):
             old.confirmations,
         ):
             self._restart(new_brain=False)
+        elif new.claude_model != old.claude_model:
+            self._warm_claude()
 
     def _toggle_planner(self) -> None:
         """On to the next one that is set up: both subscriptions, and the services with a key saved in Freefall."""
@@ -263,38 +324,49 @@ class Controller(SpeechControl, QObject):
 
     def _choose_planner(self, planner: str) -> None:
         if planner in API_PROVIDERS and not api_keys.source(planner):
-            self._change_key(planner, picked=True)
+            self._change_key(planner)
             if not api_keys.source(planner):
                 self._show_settings()  # the menu ticks the planner that is still in use
                 return
+            self._apply(self.settings.with_(planner=planner))
+            self.open_settings(planner)  # a new key: this is where its models are
+            return
         self._apply(self.settings.with_(planner=planner))
 
-    def _change_key(self, name: str, *, picked: bool = False) -> None:
-        """Ask for the key of this service and keep it. An empty answer forgets the saved one. `picked`: the user
-        chose the service as the planner, and it is about to start."""
+    def _change_key(self, name: str) -> None:
+        """Ask for the key of this service and keep it. An empty answer forgets the saved one."""
+        if self._must_wait():
+            return
         source = api_keys.source(name)
         typed = self._ask_key(name, source)
         if typed is None or (not typed.strip() and source != api_keys.SAVED):
             return
-        provider = API_PROVIDERS[name]
+        if not typed.strip():
+            self._forget_key(name)
+            return
         try:
-            if typed.strip():
-                api_keys.save(name, typed)
-            else:
-                api_keys.remove(name)
+            api_keys.save(name, typed)
         except api_keys.KeyProblem as exc:
             self._notice(str(exc))
             return
+        self._key_changed(name)
+
+    def _forget_key(self, name: str) -> None:
+        provider = API_PROVIDERS[name]
+        try:
+            api_keys.remove(name)
+        except api_keys.KeyProblem as exc:
+            self._notice(str(exc))
+            return
+        self._key_changed(name)
+        left = f" It still uses the one in the Windows variable {provider.key_env}." if api_keys.source(name) else ""
+        self._notice(f"Freefall has forgotten the {provider.title} key.{left}", tone="done", label="Key removed")
+
+    def _key_changed(self, name: str) -> None:
+        self.window.planner.key_changed(name)
+        self._show_settings()
         if self.settings.planner == name:
             self._restart(new_brain=True)
-        if not typed.strip():
-            left = (
-                f" It still uses the one in the Windows variable {provider.key_env}." if api_keys.source(name) else ""
-            )
-            self._notice(f"Freefall has forgotten the {provider.title} key.{left}", tone="done", label="Key removed")
-        elif not picked and self.settings.planner != name:
-            use = f"To use it, pick {provider.title} under Planner in the tray menu."
-            self._notice(use, tone="done", label="Key saved")
 
     def _toggle_mode(self) -> None:
         acting = self.settings.effective_mode == protocol.MODE_DRIVE
@@ -302,7 +374,7 @@ class Controller(SpeechControl, QObject):
 
     def _choose_mode(self, mode: str) -> None:
         if mode == protocol.MODE_DRIVE and not self.settings.drive_consent:
-            if not self._ask("Turn on Act mode", DRIVE_QUESTION):
+            if self._must_wait() or not self._ask("Turn on Act mode", DRIVE_QUESTION):
                 self._show_settings()
                 return
             self._apply(self.settings.with_(mode=mode, drive_consent=True))
@@ -310,10 +382,18 @@ class Controller(SpeechControl, QObject):
         self._apply(self.settings.with_(mode=mode))
 
     def _choose_confirmations(self, asking: bool) -> None:
-        if not asking and not self._ask("Stop asking before risky steps", CONFIRMATIONS_QUESTION):
+        if not asking and (
+            self._must_wait() or not self._ask("Stop asking before risky steps", CONFIRMATIONS_QUESTION)
+        ):
             self._show_settings()
             return
         self._apply(self.settings.with_(confirmations=asking))
+
+    def _must_wait(self) -> bool:
+        """Whether a task is running. No question is put on the screen then: the planner could answer it."""
+        if self._busy:
+            self._show_said("Change that after this task.")
+        return self._busy
 
     def _ask(self, title: str, question: str) -> bool:
         self.prompt.hide()
@@ -334,7 +414,8 @@ class Controller(SpeechControl, QObject):
         A spoken conversation counts as going on until "goodbye", however quiet it is."""
         speaking = self._talking or self._awake or self._overheard_busy or bool(self._overheard_next)
         about_to = bool(self._spoken_due) or self._hotkey_timer.isActive()
-        showing = self.prompt.isVisible() or self.hud.isVisible() or self.tray.menu.isVisible()
+        windows = (self.prompt, self.hud, self.window, self.tray.menu)
+        showing = any(window.isVisible() for window in windows)
         asking = QApplication.activeModalWidget() is not None
         return not (self._busy or speaking or about_to or showing or asking)
 
@@ -362,6 +443,9 @@ class Controller(SpeechControl, QObject):
         if self._down:
             self._notice(self._down)
             return
+        if QApplication.activeModalWidget() is not None:  # asked aloud: the planner could click "Yes" for the user
+            self._notice("Answer the question on the screen first. Then ask again.", tone="wait", label="Waiting")
+            return
         planner = self.settings.planner
         if planner not in self.settings.accepted_planners:
             if not self._ask("Before the first request", recipient_question(planner)):
@@ -379,6 +463,7 @@ class Controller(SpeechControl, QObject):
         self._seen_activity = self._planned_only = self._paused = self._outcome_waits = False
         if self.settings.transcript:
             transcript.info("request %s", text)
+        self.window.hide()  # nothing the planner clicks or types may land in the settings
         self.hud.set_screen(self._screen_rect())
         self.hud.clear()
         self.hud.show_busy("Thinking")

@@ -237,7 +237,9 @@ class Updater(QObject):
     def _progress(self) -> str:
         if self._step in (TO_FETCH, FETCHING):
             return f"Getting version {self._version}. Freefall restarts by itself when it is ready."
-        return f"Version {self._version} is ready. Freefall restarts when nothing is running."
+        return (
+            f"Version {self._version} is ready. Freefall restarts when nothing is running and its settings are closed."
+        )
 
     # ------------------------------------------------------------- telling
     def _report(self, text: str, *, tone: str = "idle") -> None:

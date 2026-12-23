@@ -8,5 +8,5 @@ drives this same client through Freefall's MCP server.
 
 # The version, in this one place. A push to main with a higher one becomes a release, and every installed Freefall
 # updates itself to that (updates.py).
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 CLIENT_NAME = f"freefall-windows-app/{__version__}"

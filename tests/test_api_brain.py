@@ -84,7 +84,7 @@ def test_advice_names_this_apps_menu(nvidia):
     assert api_brain.loop.next_step(wrong) == api_brain.loop.next_step(google) == api_brain.KEY_ADVICE
     assert "Wait a minute" in api_brain.loop.next_step(busy)
     assert api_brain.loop.next_step(ProviderError("HTTP 400 from x: bad picture", status=400)) is None
-    assert "api_models" in _http.model_not_found_hint("nvidia:m")
+    assert "settings" in _http.model_not_found_hint("nvidia:m")
 
 
 @pytest.mark.parametrize(

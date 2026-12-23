@@ -121,7 +121,14 @@ API_PROVIDERS = {
 
 
 def is_model_name(text: object) -> bool:
-    return isinstance(text, str) and len(text) <= MAX_MODEL_CHARS and MODEL_NAME.fullmatch(text) is not None
+    if not isinstance(text, str) or len(text) > MAX_MODEL_CHARS or looks_like_key(text):
+        return False
+    return MODEL_NAME.fullmatch(text) is not None
+
+
+def looks_like_key(text: str) -> bool:
+    """A key in the wrong field must not be saved, or sent, as the name of a model."""
+    return text.startswith("sk-") or owner_of(text) is not None
 
 
 def owner_of(key: str) -> ApiProvider | None:

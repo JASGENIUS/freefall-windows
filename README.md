@@ -86,7 +86,7 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 
 ## Planning with an API key
 
-Click the tray icon, open **API keys**, pick the service and paste your key. Then pick the same service under **Planner**. In a terminal, `freefall-win-setup --key gemini` asks for the key too.
+Right-click the tray icon, open **Settings**, pick the service on the left and add your key. Then pick a model from the list and click **Plan with** (the service). In a terminal, `freefall-win-setup --key gemini` asks for the key too.
 
 | Service | Get a key | Model it starts with | Cost, and what becomes of what you send |
 |---|---|---|---|
@@ -102,11 +102,9 @@ What you send includes pictures of your screen. Google and NVIDIA both ask you n
 
 Freefall keeps the key in Windows Credential Manager. It isn't written to the settings or the logs, and only the service it belongs to gets it. If there is no saved key, Freefall can use one from a Windows variable such as `GEMINI_API_KEY`, but only after you pick that service. If you have pointed Freefall's brain at another address with a variable such as `FREEFALL_OPENAI_BASE_URL`, the key and the pictures go to that address.
 
-To use another model, set it in `settings.json`. It has to be one that can see pictures:
+**Models.** Once there is a key, the settings list the models of the service, straight from the service, and you can search them. A model has to see pictures to be of use. OpenRouter, Vercel, Anthropic and DeepSeek say which ones do, and only those are listed. Gemini, OpenAI and NVIDIA don't say, so there you may pick one that can't. A model that isn't listed can be typed into the search field.
 
-```json
-"api_models": { "openrouter": "google/gemma-4-31b-it:free" }
-```
+Opening the page of a service asks it for its list, if you gave Freefall a key for it. OpenRouter, NVIDIA and Vercel show theirs to anyone and don't get the key for it. If you have given a service another address, nothing is asked, and you type the name of the model.
 
 API keys are new in version 0.2.0. All seven services pass a check against a stand-in for each, but not every one has been tried with a real key. If yours gives trouble, please [open an issue](https://github.com/JASGENIUS/freefall-windows/issues).
 
@@ -147,17 +145,19 @@ With **Always listening** on:
 
 ## Settings
 
-The tray menu has the planner, the API keys, the mode, which display to use, asking before risky steps, always listening, and updates. The rest is in `%APPDATA%\Freefall\settings.json`; restart Freefall after changing it.
+Right-click the tray icon and open **Settings**. It has a page for each planner, with its key and its model, and a **General** page for the shortcut, the mode, the display, the wake word, updates and the log. What you change there counts at once. The settings close when a task starts, so that the planner can't click on them.
+
+They are kept in `%APPDATA%\Freefall\settings.json`. If you change the file by hand, restart Freefall. Its names for what isn't plain from the window:
 
 | Setting | Default | What it is |
 |---|---|---|
 | `hotkey` | `ctrl+space` | the shortcut |
 | `wake_word` | `freefall` | 4 to 24 letters and spaces |
 | `claude_model` | `sonnet` | the model Claude Code plans with |
-| `api_models` | none | the model for each service you have an API key for |
+| `api_models` | none | the model for each service, where you picked another than the first suggestion |
 | `speech_model` | set by setup | `whisper:turbo-gpu` or `whisper:small` |
-| `transcript` | `false` | keep requests, steps and answers in `transcript.log` |
-| `auto_update` | `true` | the same as **Update automatically** in the tray menu |
+| `transcript` | `false` | the log of requests and answers, `transcript.log` |
+| `auto_update` | `true` | **Update automatically** |
 
 Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 
@@ -165,9 +165,9 @@ Logs are in `%LOCALAPPDATA%\Freefall\logs`.
 
 ## If something is wrong
 
-- **Nothing happens on Ctrl+Space.** Another program has the shortcut. Change `hotkey`, or click the tray icon.
+- **Nothing happens on Ctrl+Space.** Another program has the shortcut. Pick another one in the settings, or click the tray icon.
 - **"Claude Code is not installed" or no Codex.** Run `freefall-win-setup` to see what it finds. Codex has to be the real `codex.exe`; an npm install only has a script, which Freefall won't run.
-- **"Check the key under API keys".** The service refused the key. Copy it again from the service's own page.
+- **"Check the key in Freefall's settings".** The service refused the key. Copy it again from the service's own page.
 - **It says another account can change Claude Code or Codex.** Freefall refuses a planner that another user on the PC could replace. Install it for your own user.
 - **It doesn't update.** Pick **Check for updates** in the tray menu; the card says what is in the way. `update.log`, beside the other logs, has the details.
 - **It doesn't react to your voice.** Set `"transcript": true`, say a request and read `transcript.log`. No new line means the microphone heard nothing.
@@ -189,12 +189,13 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `steering.py` | what you say while it works: change the task, or wait in the queue |
 | `brain.py`, `brainproc.py` | start and stop the brain |
 | `api_providers.py`, `api_keys.py` | the services you can use a key for, and where the keys are kept |
+| `model_lists.py` | which models a service has, for the settings window |
 | `api_brain.py` | NVIDIA's models, and other additions to the brain for API keys |
 | `codex_win.py`, `trust_win.py` | who may replace the planner's program |
 | `updater.py`, `updates.py` | when to look for a new version, and getting and trying it |
 | `update_helper.py`, `selftest.py` | putting it in place while the app is closed, and the test it has to pass first |
 | `voice.py`, `gpu_speech.py`, `name_hint.py` | microphone and speech |
-| `ui/` | prompt bar, status card, pointer, tray icon, key window |
+| `ui/` | prompt bar, status card, pointer, tray icon, settings window |
 
 ## Developing
 

@@ -48,10 +48,20 @@ def test_parse_hotkey_reads_modifiers_and_key(text, expected):
     assert win32.parse_hotkey(text) == expected
 
 
-@pytest.mark.parametrize("text", ["space", "", "hyper+space", "ctrl+spacebar", "ctrl+"])
+@pytest.mark.parametrize("text", ["space", "", "hyper+space", "ctrl+spacebar", "ctrl+", "ctrl+ö", "ctrl+ß", "ctrl+²"])
 def test_parse_hotkey_rejects_what_it_does_not_know(text):
     with pytest.raises(ValueError):
         win32.parse_hotkey(text)
+
+
+@pytest.mark.parametrize("text", ["shift+a", "shift+space", "ctrl+c", "ctrl+enter", "alt+f4", "win+l"])
+def test_a_shortcut_that_people_use_all_the_time_is_in_the_way(text):
+    assert win32.is_in_the_way(*win32.parse_hotkey(text))
+
+
+@pytest.mark.parametrize("text", ["ctrl+space", "alt+space", "ctrl+alt+f", "ctrl+shift+1", "ctrl+win+enter"])
+def test_a_shortcut_of_its_own_is_not_in_the_way(text):
+    assert not win32.is_in_the_way(*win32.parse_hotkey(text))
 
 
 def test_a_tap_is_too_short_to_be_speech():

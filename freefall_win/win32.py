@@ -84,9 +84,16 @@ def parse_hotkey(text: str) -> tuple[int, int]:
         modifiers |= MODIFIERS[name]
     if key_name in NAMED_KEYS:
         return modifiers, NAMED_KEYS[key_name]
-    if len(key_name) == 1 and key_name.isalnum():
+    if len(key_name) == 1 and key_name.isascii() and key_name.isalnum():
         return modifiers, ord(key_name.upper())
     raise ValueError(f"unknown key: {key_name}")
+
+
+def is_in_the_way(modifiers: int, key: int) -> bool:
+    """Whether this shortcut would take keys that people use all the time: Shift+A, Ctrl+C, Alt+F4. A shortcut works
+    in every program, so the others would not get them any more. Space needs Ctrl, Alt or Win. Anything else needs two."""
+    held = [flag for flag in (MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN) if modifiers & flag]
+    return held in ([], [MOD_SHIFT]) or (key != NAMED_KEYS["space"] and len(held) < 2)
 
 
 def register_hotkey(hotkey_id: int, modifiers: int, key: int) -> bool:

@@ -206,7 +206,9 @@ def test_an_update_asked_for_is_fetched_at_once_and_waits_only_for_the_task(worl
     pass_time(world, made, 60)
 
     assert at_once == ["check", "fetch"] and world.left == 0
-    assert world.cards[-1][1] == "Version 9.0.0 is ready. Freefall restarts when nothing is running."
+    assert world.cards[-1][1] == (
+        "Version 9.0.0 is ready. Freefall restarts when nothing is running and its settings are closed."
+    )
     world.idle = True
     pass_time(world, made, 10)
     assert world.left == 1

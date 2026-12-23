@@ -136,3 +136,26 @@ def test_without_a_wake_word_act_mode_still_wants_the_default_one():
 def test_updates_come_by_themselves_unless_the_file_turns_that_off():
     assert settings.from_mapping({}).auto_update is True and settings.from_mapping({"auto_update": 0}).auto_update
     assert settings.from_mapping({"auto_update": False}).auto_update is False
+
+
+def test_a_model_picked_for_a_planner_is_kept_and_a_default_is_not_written_down():
+    start = settings.Settings(api_models={"openrouter": "a/b"})
+
+    other = start.planning_with("gemini", "gemini-helium")
+    back = other.planning_with("gemini", "gemini-4-hydrogen")
+
+    assert other.brain_provider == "gemini:gemini-helium" and other.api_models["openrouter"] == "a/b"
+    assert back.brain_provider == "gemini:gemini-4-hydrogen" and back.api_models == {"openrouter": "a/b"}
+    assert start.planning_with("claude", "opus").claude_model == "opus" and start.planning_with("codex", "") == start
+
+
+@pytest.mark.parametrize("name", ["", "two words", "a & b", "--flag"])
+def test_what_is_no_model_name_changes_only_the_planner(name):
+    new = settings.Settings().planning_with("gemini", name)
+
+    assert (new.planner, new.api_models) == ("gemini", {})
+
+
+@pytest.mark.parametrize("name", ["--dangerously-skip-permissions", "-p", ""])
+def test_a_model_for_claude_code_is_never_an_option_on_its_command_line(name):
+    assert not settings.is_model_name(name) and settings.is_model_name("opus[1m]")

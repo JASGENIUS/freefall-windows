@@ -35,7 +35,7 @@ DEFAULT_WAKE_WORD = "freefall"
 DISPLAY_ALL = -1  # every display at once
 MAX_DISPLAY = 16
 WAKE_WORD = re.compile(r"|[A-Za-z][A-Za-z ]{2,22}[A-Za-z]")  # empty, or 4 to 24 letters and spaces
-MODEL_NAME = re.compile(r"[A-Za-z0-9._:\-\[\]]{1,64}")
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\-\[\]]{0,63}")
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,18 @@ class Settings:
     def api_model(self, name: str) -> str:
         """The model to use with this service."""
         return self.api_models.get(name) or API_PROVIDERS[name].default_model
+
+    def planning_with(self, planner: str, model: str) -> Settings:
+        """These settings with this planner and model. A model name that is none is left out, and a service's default
+        is not written down, so that it can get better with a new version."""
+        new = self.with_(planner=planner)
+        if planner == PLANNER_CLAUDE and is_model_name(model):
+            return new.with_(claude_model=model)
+        if planner in API_PROVIDERS and api_providers.is_model_name(model):
+            others = {name: other for name, other in self.api_models.items() if name != planner}
+            default = API_PROVIDERS[planner].default_model
+            return new.with_(api_models=others if model == default else others | {planner: model})
+        return new
 
     @property
     def effective_wake_word(self) -> str:

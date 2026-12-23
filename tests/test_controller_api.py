@@ -2,10 +2,11 @@
 
 import pytest
 import test_controller
-from PySide6.QtWidgets import QInputDialog, QLabel, QLineEdit
+from PySide6.QtWidgets import QInputDialog, QLabel, QLineEdit, QMessageBox
 from test_controller import ACCEPTED, FakeRunner, brains, card, make, say, wait_until
 
-from freefall_win import api_keys, events, settings
+from freefall_win import api_keys, events, model_lists, protocol, settings
+from freefall_win.model_lists import Model
 
 world = test_controller.world  # the fixture
 
@@ -53,7 +54,7 @@ def test_without_a_key_no_brain_starts_and_the_card_says_where_to_add_one(world,
     ctl._restart(new_brain=True)
     assert wait_until(lambda: card(ctl)[0] == "Problem")
 
-    assert "Gemini" in card(ctl)[1] and "API keys" in card(ctl)[1] and "tray menu" in card(ctl)[1]
+    assert "Gemini" in card(ctl)[1] and "settings" in card(ctl)[1] and "tray menu" in card(ctl)[1]
     assert started == [] and FakeRunner.made == []
 
 
@@ -129,6 +130,7 @@ def typing(monkeypatch, *answers):
         return left.pop(0)
 
     monkeypatch.setattr(test_controller.Controller, "_ask_key", answer)
+    monkeypatch.setattr(model_lists, "fetch", lambda _service: ())  # the settings open after a first key
     return asked
 
 
@@ -168,22 +170,22 @@ def test_a_new_key_for_the_planner_in_use_restarts_it_and_an_empty_answer_remove
     typing(monkeypatch, "another-made-up-key", "")
     ctl = make(world, monkeypatch, WITH_GEMINI)
 
-    ctl.tray._keys["gemini"].trigger()
+    ctl.window.planner.key_requested.emit("gemini")
     after = api_keys.look_up("gemini")[0]
-    ctl.tray._keys["gemini"].trigger()
+    ctl.window.planner.key_requested.emit("gemini")
 
     assert after == "another-made-up-key" and api_keys.source("gemini") == "" and world.restarts == [True, True]
 
 
-def test_a_key_for_another_service_is_saved_and_says_how_to_use_it(world, monkeypatch):
-    typing(monkeypatch, SECRET, "")
+def test_a_key_for_another_service_is_saved_and_can_be_removed_again(world, monkeypatch):
+    typing(monkeypatch, SECRET)
     ctl = make(world, monkeypatch)
 
-    ctl.tray._keys["nvidia"].trigger()
-    saved = card(ctl)
-    ctl.tray._keys["nvidia"].trigger()
+    ctl.window.planner.key_requested.emit("nvidia")
+    saved = api_keys.source("nvidia")
+    ctl.window.planner.key_removed.emit("nvidia")
 
-    assert saved[0] == "Key saved" and "NVIDIA NIM" in saved[1] and card(ctl)[0] == "Key removed"
+    assert saved == api_keys.SAVED and api_keys.source("nvidia") == "" and card(ctl)[0] == "Key removed"
     assert world.restarts == [] and ctl.settings.planner == "codex"
 
 
@@ -217,7 +219,7 @@ def test_removing_a_key_says_when_windows_still_has_one(world, monkeypatch):
     typing(monkeypatch, "")
     ctl = make(world, monkeypatch, WITH_GEMINI)
 
-    ctl.tray._keys["gemini"].trigger()
+    ctl.window.planner.key_requested.emit("gemini")
 
     assert card(ctl)[0] == "Key removed" and "GEMINI_API_KEY" in card(ctl)[1] and world.restarts == [True]
 
@@ -243,6 +245,167 @@ def test_closing_the_key_window_changes_nothing(world, monkeypatch, credentials)
     monkeypatch.setattr(QInputDialog, "exec", lambda _dialog: False)
     ctl = make(world, monkeypatch)
 
-    ctl.tray._keys["gemini"].trigger()
+    ctl.window.planner.key_requested.emit("gemini")
 
     assert credentials == {} and world.restarts == []
+
+
+# ------------------------------------------------------------------ the settings window
+@pytest.fixture
+def lists(monkeypatch):
+    """The services answer with these models, and are asked once for each time a list is needed."""
+    asked = []
+
+    def fetch(service):
+        asked.append(service)
+        return (Model("gemini-4-hydrogen", "Gemini 4 Hydrogen", None), Model("gemini-9-new", "Gemini 9 New", None))
+
+    monkeypatch.setattr(model_lists, "fetch", fetch)
+    return asked
+
+
+def names(page):
+    rows = [page.models.topLevelItem(i) for i in range(page.models.topLevelItemCount())]
+    return [row.data(0, 0x0100) for row in rows if row.data(0, 0x0100)]
+
+
+def test_right_after_a_first_key_the_settings_open_where_its_models_are(world, monkeypatch, lists, qapp):
+    services = model_lists.fetch
+    typing(monkeypatch, SECRET)
+    monkeypatch.setattr(model_lists, "fetch", services)
+    ctl = make(world, monkeypatch)
+
+    ctl.tray.planner_chosen.emit("gemini")
+    assert wait_until(lambda: "gemini-9-new" in names(ctl.window.planner))
+
+    assert ctl.window.isVisible() and ctl.window.page == "gemini" and lists == ["gemini"]
+    assert ctl.window.planner.selected == "gemini-4-hydrogen" and ctl.window.planner.use_button.text() == "In use"
+    ctl.window.hide()
+
+
+def test_picking_a_model_saves_it_and_starts_the_brain_with_it(world, monkeypatch, lists, qapp):
+    api_keys.save("gemini", SECRET)
+    ctl = make(world, monkeypatch, WITH_GEMINI)
+    ctl.tray.settings_action.trigger()
+    page = ctl.window.planner
+    assert wait_until(lambda: "gemini-9-new" in names(page))
+
+    page._select("gemini-9-new")
+    offered = page.use_button.text()
+    page.use_button.click()
+
+    assert offered == "Use this model" and ctl.settings.brain_provider == "gemini:gemini-9-new"
+    assert world.saved[-1].api_models == {"gemini": "gemini-9-new"} and world.restarts == [True]
+    assert page.use_button.text() == "In use" and not page.use_button.isEnabled()
+    ctl.window.hide()
+
+
+def test_another_claude_model_needs_no_new_brain(world, monkeypatch, lists):
+    ctl = make(world, monkeypatch, ACCEPTED.with_(planner="claude"))
+
+    ctl.window.planner.chosen.emit("claude", "opus")
+
+    assert ctl.settings.claude_model == "opus" and world.restarts == []
+
+
+def test_the_settings_are_never_open_beside_a_running_task(world, monkeypatch, lists):
+    ctl = make(world, monkeypatch)
+    ctl.open_settings()
+    before = ctl.window.isVisible()
+
+    ctl.submit("open notepad")
+    during = ctl.window.isVisible()
+    ctl.open_settings()
+
+    assert (before, during, ctl.window.isVisible()) == (True, False, False) and ctl._busy
+    assert ctl.hud.step.text().startswith("Settings open after")
+
+
+def test_freefall_does_not_update_itself_while_the_settings_are_open(world, monkeypatch, lists):
+    ctl = make(world, monkeypatch)
+    closed = ctl._is_idle()
+    ctl.open_settings()
+    opened = ctl._is_idle()
+    ctl.window.hide()
+
+    assert (closed, opened) == (True, False)
+
+
+def test_a_new_shortcut_works_at_once_and_one_that_is_taken_changes_nothing(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+    general = ctl.window.general
+
+    general.hotkey_chosen.emit("ctrl+alt+f")
+    changed = ctl.settings.hotkey, ctl._hotkey_key
+    world.hotkey_free = False
+    general.hotkey_chosen.emit("ctrl+alt+g")
+    taken = general.hotkey_note.text()
+    general.hotkey_chosen.emit("ctrl+pgup")
+
+    assert changed == ("ctrl+alt+f", ord("F")) and ctl.settings.hotkey == "ctrl+alt+f"
+    assert "already uses Ctrl+Alt+G" in taken and general.hotkey_note.text().startswith("Use Space")
+
+
+def test_a_shortcut_that_people_type_with_is_refused(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+
+    ctl.window.general.hotkey_chosen.emit("ctrl+c")
+
+    assert ctl.settings.hotkey == "ctrl+space" and "used for other things" in ctl.window.general.hotkey_note.text()
+
+
+def test_a_new_shortcut_is_listened_for_even_when_the_old_one_was_nonsense(world, monkeypatch):
+    ctl = make(world, monkeypatch, ACCEPTED.with_(hotkey="nonsense"))
+    listening = []
+    monkeypatch.setattr(
+        ctl, "app", type("App", (), {"installNativeEventFilter": lambda _self, f: listening.append(f)})()
+    )
+
+    ctl.window.general.hotkey_chosen.emit("ctrl+alt+f")
+
+    assert listening == [ctl._hotkey_filter] and ctl.settings.hotkey == "ctrl+alt+f"
+
+
+def test_no_task_starts_while_a_question_is_on_the_screen(world, monkeypatch, qapp):
+    ctl = make(world, monkeypatch)
+    box = QMessageBox()
+    box.setModal(True)
+    box.show()
+
+    ctl.submit("open notepad")
+    waited = ctl._busy, card(ctl)[1]
+    box.hide()
+    ctl.submit("open notepad")
+
+    assert waited[0] is False and "Answer the question" in waited[1] and ctl._busy
+
+
+def test_no_question_comes_up_while_a_task_runs(world, monkeypatch):
+    typing(monkeypatch, "")
+    api_keys.save("gemini", SECRET)
+    world.answers = [True] * 5
+    ctl = make(world, monkeypatch, WITH_GEMINI.with_(confirmations=True, drive_consent=False))
+    ctl.submit("open notepad")
+
+    ctl.tray.confirmations_chosen.emit(False)
+    ctl.tray.mode_chosen.emit(protocol.MODE_DRIVE)
+    ctl._change_key("gemini")
+
+    assert world.asked == [] and ctl._busy and api_keys.source("gemini") == api_keys.SAVED
+    assert ctl.settings.confirmations and ctl.settings.effective_mode == protocol.MODE_DRY_RUN
+    assert ctl.tray.confirmations_action.isChecked()
+
+
+def test_the_general_page_changes_what_the_tray_does_and_asks_the_same_questions(world, monkeypatch):
+    world.answers = [False, True]
+    ctl = make(world, monkeypatch, settings.Settings())
+    general = ctl.window.general
+
+    general.mode_chosen.emit(protocol.MODE_DRIVE)
+    refused = general.mode.currentData()
+    general.mode_chosen.emit(protocol.MODE_DRIVE)
+    general.wake_word_chosen.emit("computer")
+    general.transcript_chosen.emit(True)
+
+    assert refused == protocol.MODE_DRY_RUN and general.mode.currentData() == protocol.MODE_DRIVE
+    assert (ctl.settings.wake_word, ctl.settings.transcript) == ("computer", True) and len(world.asked) == 2

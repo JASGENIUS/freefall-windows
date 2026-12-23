@@ -112,7 +112,7 @@ def check(name: str, work: Path) -> list[str]:
     problems += [] if StandIn.asked and StandIn.asked[0]["picture"] else ["no picture was sent"]
     refused, refused_log = ask(name, WRONG, work)
     said = [e.text for e in refused if e.kind == events.ERROR]
-    problems += [] if said and "under API keys in Freefall's tray menu" in said[0] else [f"a wrong key said {said}"]
+    problems += [] if said and "in Freefall's settings" in said[0] else [f"a wrong key said {said}"]
     told = log + refused_log + " ".join(e.text for e in seen + refused)
     problems += ["a key was shown or logged"] if GOOD in told or WRONG in told else []
     where, fields = StandIn.asked[0]["path"], sorted(StandIn.asked[0]["body"])
