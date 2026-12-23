@@ -16,6 +16,7 @@ from freefall_win.controller import AUDIO, HEARD, Controller
 from freefall_win.events import UiEvent
 from freefall_win.ui import screens
 from freefall_win.ui.agent_cursor import GLIDE_MS
+from freefall_win.ui.parachute import REACH
 
 ACCEPTED = settings.Settings(accepted_planners=("codex", "claude"), display=1)
 WITH_CLAUDE = ACCEPTED.with_(planner=settings.PLANNER_CLAUDE)
@@ -863,6 +864,23 @@ def test_speech_is_loaded_once_and_only_after_the_brain_is_up(world, monkeypatch
     assert before == [] and warmed == [WITH_CLAUDE.speech_model]
 
 
+def test_speech_waits_for_the_end_of_a_request_that_was_there_first(world, monkeypatch):
+    """Loading it holds up everything in Freefall, and during a task the user's mouse passes through here."""
+    brains(monkeypatch)
+    warmed = []
+    ctl = make(world, monkeypatch, WITH_CLAUDE, connected=False, real_restart=True)
+    monkeypatch.setattr(controller_module.voice, "warm", warmed.append)
+    ctl.start()
+    assert wait_until(lambda: ctl._runner is not None)
+
+    ctl._first_request = "open notepad"
+    say(ctl, events.CONNECTED, "fake:demo")
+    during = ctl._busy, list(warmed)
+    ctl._finish()
+
+    assert during == (True, []) and warmed == [WITH_CLAUDE.speech_model]
+
+
 def test_changing_mode_keeps_the_brain_and_replaces_the_session(world, monkeypatch):
     started = brains(monkeypatch)
     ctl = make(world, monkeypatch, ACCEPTED.with_(drive_consent=True), connected=False, real_restart=True)
@@ -934,7 +952,11 @@ def test_the_pointer_follows_the_steps_of_a_request_and_leaves_after_it(world, m
     shown = ctl.cursor.isVisible()
     say(ctl, events.LABEL, "Listening")
 
-    assert shown and ctl.cursor.tip == (400.0, 300.0) and world.pointed[-1] == (384, 284)
+    assert (
+        shown
+        and ctl.cursor.tip == (400.0, 300.0)
+        and world.pointed[-1] == (400 - REACH["parachute"].left, 300 - REACH["parachute"].above)
+    )
     assert ctl.cursor._linger.isActive()  # it goes shortly after the task
 
 

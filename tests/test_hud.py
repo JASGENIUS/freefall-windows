@@ -130,16 +130,19 @@ def test_text_from_the_planner_is_shown_as_written_and_a_long_question_is_cut(ca
     )
 
 
-def test_the_words_have_the_panels_colours_from_the_first_time_it_is_shown(card):
-    """They stayed black on blue until the second time: Qt passes a new style on only to what it has drawn."""
+def test_the_words_have_the_panels_colours_from_the_first_time_it_is_shown(card, monkeypatch):
+    """They kept the old colour until the second time: Qt passes a new style on only to what it has drawn."""
     hud, _, _ = card
+    monkeypatch.setattr(theme, "shade", lambda: theme.NIGHT)
+    hud._dress()
 
     hud.show_busy("Thinking")
-    at_work = hud.state.palette().color(QPalette.ColorRole.WindowText).name().upper()
-    hud.show_result("Done", "All set.", "done")
-    done = hud.state.palette().color(QPalette.ColorRole.WindowText).name().upper()
+    dark = hud.state.palette().color(QPalette.ColorRole.WindowText).name().upper()
+    monkeypatch.setattr(theme, "shade", lambda: theme.DAY)
+    hud._dress()
+    light = hud.state.palette().color(QPalette.ColorRole.WindowText).name().upper()
 
-    assert (at_work, done) == (theme.WHITE, theme.BLACK)
+    assert (dark, light) == (theme.NIGHT.ink, theme.DAY.ink)
 
 
 def test_the_colour_says_whose_turn_it_is(card):
@@ -153,7 +156,7 @@ def test_the_colour_says_whose_turn_it_is(card):
         lambda: hud.show_result("Done", "Yes.", "done"),
     ):
         show()
-        worn.append(hud.cloth)
+        worn.append(hud.signal)
 
     assert worn == [theme.AT_WORK, theme.YOUR_TURN, theme.YOUR_TURN, theme.WRONG, theme.TO_READ]
 

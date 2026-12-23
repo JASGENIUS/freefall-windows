@@ -409,3 +409,14 @@ def test_the_general_page_changes_what_the_tray_does_and_asks_the_same_questions
 
     assert refused == protocol.MODE_DRY_RUN and general.mode.currentData() == protocol.MODE_DRIVE
     assert (ctl.settings.wake_word, ctl.settings.transcript) == ("computer", True) and len(world.asked) == 2
+
+
+def test_the_pointer_picked_in_the_settings_is_the_one_on_the_screen_and_is_kept(world, monkeypatch):
+    ctl = make(world, monkeypatch, ACCEPTED.with_(pointer="arrow"))
+    ctl._show_settings()  # as at each start
+    at_start = ctl.cursor.shape
+
+    ctl.window.pointer.chosen.emit("dot", "green")
+
+    assert at_start == "arrow" and (ctl.cursor.shape, ctl.cursor.colour) == ("dot", "green")
+    assert world.saved[-1].pointer == "dot" and world.asked == []

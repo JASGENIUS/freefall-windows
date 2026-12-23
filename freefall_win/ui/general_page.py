@@ -2,27 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QFormLayout,
-    QHBoxLayout,
-    QKeySequenceEdit,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QComboBox, QKeySequenceEdit, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from .. import __version__, settings
-from .planner_page import PAGE_TITLE, heading, soft
+from .controls import PAGE_TITLE, Card, Switch, heading, page_layout, soft
 from .tray import MODE_NAMES, display_names
 
-FIELD_WIDTH = 260
-LABEL_WIDTH = 80  # the same in each part, so that the fields line up
+FIELD_WIDTH = 230
+NOTE = 13  # pixels
 
 
 def shortcut_keys(text: str) -> QKeySequence:
@@ -47,14 +36,12 @@ class GeneralPage(QWidget):
 
     def __init__(self, display_count: int) -> None:
         super().__init__()
-        self.setObjectName("page")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._current = settings.Settings()
         self.hotkey = QKeySequenceEdit()
         self.hotkey.setMaximumSequenceLength(1)
         self.hotkey.setFixedWidth(FIELD_WIDTH)
         self.hotkey.editingFinished.connect(self._pick_hotkey)
-        self.hotkey_note = soft("Press it to type a request, hold it to talk.")
+        self.hotkey_note = soft("Press it to type, hold it to talk.", NOTE)
         self.mode = self._choice(MODE_NAMES, self.mode_chosen)
         self.display = self._choice(display_names(display_count), self.display_chosen)
         self.confirmations = self._switch("Ask before risky steps", self.confirmations_chosen)
@@ -62,52 +49,35 @@ class GeneralPage(QWidget):
         self.wake_word = QLineEdit()
         self.wake_word.setFixedWidth(FIELD_WIDTH)
         self.wake_word.editingFinished.connect(self._pick_wake_word)
-        self.wake_note = soft()
+        self.wake_note = soft(pixels=NOTE)
         self.auto_update = self._switch("Update automatically", self.auto_update_chosen)
-        self.transcript = self._switch("Keep a log of requests and answers on this PC", self.transcript_chosen)
+        self.transcript = self._switch("Keep a log", self.transcript_chosen)
         self.update_button = QPushButton("Check for updates")
         self.update_button.clicked.connect(self.update_requested)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 22, 32, 22)
-        layout.setSpacing(8)
+        layout = page_layout(self)
         layout.addWidget(heading("General", PAGE_TITLE))
-        asking = self._form(layout, "Asking for something")
-        self._row(asking, "Shortcut", self.hotkey)
-        self._row(asking, "", self.hotkey_note)
-        self._row(asking, "Mode", self.mode)
-        self._row(asking, "Display", self.display)
-        self._row(asking, "", self.confirmations)
-        voice = self._form(layout, "Voice")
-        self._row(voice, "", self.listening)
-        self._row(voice, "Wake word", self.wake_word)
-        self._row(voice, "", self.wake_note)
-        app = self._form(layout, "This app")
-        version = QHBoxLayout()
-        version.setSpacing(12)
-        version.addWidget(QLabel(__version__))
-        version.addWidget(self.update_button)
-        version.addStretch(1)
-        self._row(app, "Version", version)
-        self._row(app, "", self.auto_update)
-        self._row(app, "", self.transcript)
+        card = self._card(layout, "Requests")
+        card.add_row("Shortcut", self.hotkey, self.hotkey_note)
+        card.add_row("Mode", self.mode, "Watch only shows its plan. Act uses your mouse and keyboard.")
+        card.add_row("Display", self.display, "Where Freefall looks and works.")
+        card.add_row("Ask before risky steps", self.confirmations, "Sending, deleting, paying and the like.")
+        card = self._card(layout, "Voice")
+        card.add_row("Always listening", self.listening, "The microphone stays open, so you need no shortcut.")
+        card.add_row("Wake word", self.wake_word, self.wake_note)
+        card = self._card(layout, "This app")
+        card.add_row(f"Version {__version__}", self.update_button)
+        card.add_row("Update automatically", self.auto_update, "When nothing is running.")
+        card.add_row("Keep a log", self.transcript, "What you ask and what it answers, on this PC only.")
         layout.addStretch(1)
 
     @staticmethod
-    def _form(layout: QVBoxLayout, title: str) -> QFormLayout:
+    def _card(layout: QVBoxLayout, title: str) -> Card:
         layout.addSpacing(10)
         layout.addWidget(heading(title))
-        form = QFormLayout()
-        form.setHorizontalSpacing(20)
-        form.setVerticalSpacing(8)
-        layout.addLayout(form)
-        return form
-
-    @staticmethod
-    def _row(form: QFormLayout, text: str, field: QWidget | QHBoxLayout) -> None:
-        label = QLabel(text)
-        label.setFixedWidth(LABEL_WIDTH)
-        form.addRow(label, field)
+        card = Card()
+        layout.addWidget(card)
+        return card
 
     @staticmethod
     def _choice(names: dict, chosen: Signal) -> QComboBox:
@@ -119,8 +89,8 @@ class GeneralPage(QWidget):
         return box
 
     @staticmethod
-    def _switch(text: str, chosen: Signal) -> QCheckBox:
-        box = QCheckBox(text)
+    def _switch(name: str, chosen: Signal) -> Switch:
+        box = Switch(name)
         box.clicked.connect(chosen)
         return box
 
@@ -133,7 +103,7 @@ class GeneralPage(QWidget):
         self.listening.setChecked(current.listening)
         self.wake_word.setText(current.wake_word)
         self.wake_note.setText(
-            f'While listening, start with it: "{current.effective_wake_word.title()}, open Notepad".'
+            f'Start with it: "{current.effective_wake_word.title()}, open Notepad".'
             if current.effective_wake_word
             else "Without one, everything said near the microphone is a request."
         )

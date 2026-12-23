@@ -75,6 +75,42 @@ def test_the_pictures_of_the_controls_are_there_and_go_into_the_package():
     assert {path.stem for path in theme.ART.glob("*.svg")} == set(theme.PICTURES)
 
 
+def test_the_windows_follow_light_and_dark_mode(panel, monkeypatch):
+    light = panel.greys
+    monkeypatch.setattr(theme, "shade", lambda: theme.NIGHT)
+
+    panel._dress()  # what Qt calls when Windows changes its mode
+
+    assert light is theme.DAY and panel.greys is theme.NIGHT and theme.NIGHT.ink in panel.styleSheet()
+
+
+def test_a_loud_panel_is_the_other_way_around(panel):
+    panel.set_signal(theme.YOUR_TURN, loud=True)
+    loud = panel.greys
+    panel.set_signal(theme.AT_WORK)
+
+    assert (loud, panel.greys) == (theme.NIGHT, theme.DAY)
+
+
+def contrast(one: str, other: str) -> float:
+    def light(name: str) -> float:
+        parts = [int(name[n : n + 2], 16) / 255 for n in (1, 3, 5)]
+        red, green, blue = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    high, low = sorted((light(one), light(other)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+@pytest.mark.parametrize("greys", [theme.DAY, theme.NIGHT], ids=lambda greys: greys.name)
+def test_all_text_can_be_read_in_both_modes(greys):
+    behind = (greys.window, greys.rail, greys.card, greys.hover, greys.picked)
+
+    assert all(contrast(greys.ink, colour) >= 7 for colour in behind) and contrast(greys.on_ink, greys.ink) >= 7
+    assert all(contrast(greys.soft, colour) >= 4.5 for colour in (greys.window, greys.rail, greys.card))
+    assert contrast(greys.edge, greys.card) >= 3 and contrast(greys.edge, greys.window) >= 3
+
+
 def test_whether_windows_wants_animations_can_be_read():
     spec = importlib.util.find_spec("freefall_win.win32")
     fresh = importlib.util.module_from_spec(spec)

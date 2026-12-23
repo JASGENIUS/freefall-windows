@@ -9,7 +9,8 @@ from pathlib import Path
 from freefall.capture.displays import cursor_position
 
 from freefall_win import brainproc
-from freefall_win.session import SessionConfig, SessionRunner
+from freefall_win.session import SessionConfig
+from freefall_win.session_runner import SessionRunner
 
 
 def main() -> int:

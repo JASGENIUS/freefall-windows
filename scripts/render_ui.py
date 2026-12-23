@@ -1,4 +1,4 @@
-"""Render the windows to PNG files so their look can be checked without a desktop. Usage: render_ui.py FOLDER
+"""Render the windows to PNG files so their look can be checked without a desktop. Usage: render_ui.py FOLDER [dark]
 
 With QT_QPA_PLATFORM=offscreen nothing shows on screen; QT_QPA_FONTDIR=C:\\Windows\\Fonts then supplies the fonts.
 """
@@ -30,7 +30,9 @@ SCREEN = QRect(0, 0, 1920, 1080)
 ACTING = settings.Settings(planner="claude", mode=protocol.MODE_DRIVE, drive_consent=True)
 
 out = Path(sys.argv[1])
+dark = "dark" in sys.argv[2:]
 app = QApplication([])
+theme.shade = lambda: theme.NIGHT if dark else theme.DAY
 theme.dress(app)
 win32.animations_on = lambda: False
 win32.IS_WINDOWS = False  # drawing the bar must not take the focus from what the user is doing
@@ -104,16 +106,24 @@ def small_ones() -> list[QPixmap]:
         pill.show_state(state, "freefall")
         pill.present(SCREEN)
         taken.append(picture(pill))
-    cursor = AgentCursor()
-    cursor.say("Typing")
-    cursor.tip = (100.0, 100.0)
-    taken.append(picture(cursor))
+    for shape, colour in (
+        ("parachute", "white"),
+        ("parachute", "orange"),
+        ("parachute", "black"),
+        ("arrow", "white"),
+        ("dot", "red"),
+    ):
+        cursor = AgentCursor()
+        cursor.wear(shape, colour)
+        cursor.say("Typing")
+        cursor.tip = (100.0, 100.0)
+        taken.append(picture(cursor))
     return taken + [canopy_picture(size) for size in (16, 20, 32, 64)]
 
 
 def windows() -> None:
     window = SettingsWindow(2)
-    for page in ("general", "claude", "openrouter", "codex"):
+    for page in ("general", "pointer", "claude", "openrouter", "codex"):
         window.show_settings(ACTING)
         window.open(page, SCREEN)
         time.sleep(0.2)  # the list comes from a thread

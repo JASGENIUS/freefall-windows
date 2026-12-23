@@ -1,8 +1,8 @@
 """Colours, sizes and type for the Freefall windows.
 
-The look is a parachute's canopy: flat, strong cloth colours, and panels that hang from the top edge of the
-screen. The colour says what is going on. Blue: Freefall is at work. Yellow: it is your turn. White: something to
-read or to type in. Red: something went wrong."""
+Freefall lies over whatever is on the screen, so it brings no colour of its own: greys that follow Windows' light or
+dark mode. The one thing with a colour is the small parachute. The user picks it for the pointer, and on the card it
+says what is going on."""
 
 from __future__ import annotations
 
@@ -10,50 +10,71 @@ from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
-BLUE = "#1B3FCB"
-SUN = "#FFCF1A"
-WHITE = "#FFFFFF"
-FLAG = "#C9261B"
-BLACK = "#10131A"
-SLATE = "#5B6475"  # quiet text on white
-MIST = "#D5DDFF"  # quiet text on blue
-RULE = "#8A93A5"  # edges of fields and buttons on white
-HAIR = "#D6DAE3"  # lines that only divide
-BLUE_LIT = "#2C50DB"  # blue under the pointer
-WASH = "#EEF1FC"  # white under the pointer
-ART = Path(__file__).parent / "art"
+
+class Shade(NamedTuple):
+    """One set of greys. `ink` is text, and the fill of the one button that matters."""
+
+    window: str
+    rail: str
+    card: str
+    hover: str
+    picked: str
+    line: str
+    edge: str  # of a field, a switch or a panel: has to be seen against the window
+    ink: str
+    soft: str
+    on_ink: str
+    name: str
+
+
+DAY = Shade(
+    "#F6F6F6", "#EDEDED", "#FFFFFF", "#F1F1F1", "#DFDFDF", "#E7E7E7", "#8C8C8C", "#1B1B1B", "#5F5F5F", "#FFFFFF", "day"
+)
+NIGHT = Shade(
+    "#1E1E1E",
+    "#181818",
+    "#282828",
+    "#313131",
+    "#404040",
+    "#363636",
+    "#7E7E7E",
+    "#F3F3F3",
+    "#A9A9A9",
+    "#1B1B1B",
+    "night",
+)
+
+WHITE, BLACK = "#FFFFFF", "#1B1B1B"
+AMBER, RED = "#F2A900", "#E5484D"
 
 SHADOW = 16  # how far a panel's shadow reaches
-PANEL_RADIUS = 14
-PILL_RADIUS = 9
-PROMPT_WIDTH = 440
-HUD_WIDTH = 360
+PANEL_RADIUS = 16
+PILL_RADIUS = 11
+CARD_RADIUS = 10
+PROMPT_WIDTH = 460
+HUD_WIDTH = 396
 PILL_HEIGHT = 28
 BUTTON_HEIGHT = 32  # Qt draws square corners when a radius is more than half the height
 CHIP_HEIGHT = 28
 FROM_TOP = 0  # panels hang from the edge itself
+ART = Path(__file__).parent / "art"
 
 TITLE_FAMILIES = ["Segoe UI Variable Display", "Segoe UI"]
 TEXT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI"]
 
-
-class Cloth(NamedTuple):
-    """The colours of one panel."""
-
-    fill: str
-    ink: str
-    soft: str
-
-
-AT_WORK = Cloth(BLUE, WHITE, MIST)
-YOUR_TURN = Cloth(SUN, BLACK, "#4A3F0A")
-TO_READ = Cloth(WHITE, BLACK, SLATE)
-WRONG = Cloth(FLAG, WHITE, "#FFE1DE")
-
+# What is going on, as the colour of the card's parachute. None: the colour of the text.
+AT_WORK, YOUR_TURN, TO_READ, WRONG = "work", "turn", "read", "wrong"
+SIGNALS = {AT_WORK: None, YOUR_TURN: AMBER, TO_READ: None, WRONG: RED}
 TONES = {"idle": TO_READ, "done": TO_READ, "wait": YOUR_TURN, "error": WRONG}
+
+
+def shade() -> Shade:
+    """The greys that go with Windows' mode right now."""
+    dark = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+    return NIGHT if dark else DAY
 
 
 def _font(families: list[str], pixels: float, weight: QFont.Weight) -> QFont:
@@ -72,136 +93,164 @@ def text_font(pixels: float, weight: QFont.Weight = QFont.Weight.Normal) -> QFon
     return _font(TEXT_FAMILIES, pixels, weight)
 
 
+def _palette(greys: Shade) -> QPalette:
+    role = QPalette.ColorRole
+    colours = {
+        greys.window: (role.Window,),
+        greys.card: (role.Base, role.Button, role.AlternateBase),
+        greys.ink: (role.WindowText, role.Text, role.ButtonText, role.Link, role.Accent, role.Highlight),
+        greys.on_ink: (role.HighlightedText,),
+        greys.soft: (role.PlaceholderText,),
+    }
+    palette = QPalette(QColor(greys.card), QColor(greys.window))
+    for colour, roles in colours.items():
+        for one in roles:
+            palette.setColor(one, QColor(colour))
+    for one in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, one, QColor(greys.soft))
+    return palette
+
+
+def _colour(app: QApplication) -> None:
+    greys = shade()
+    app.setPalette(_palette(greys))
+    app.setStyleSheet(app_style(greys))
+
+
 def dress(app: QApplication) -> None:
-    """White windows with blue controls on every PC. Windows' own controls differ between its versions, and in dark
-    mode parts of them turn white on white in here."""
+    """The same controls on every PC, in Windows' light or dark mode, and changing with it. Windows' own controls
+    differ between its versions."""
     app.setStyle("Fusion")
-    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-    palette = QPalette(QColor(WHITE), QColor(WHITE))
-    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
-        palette.setColor(role, QColor(BLACK))
-    for role in (QPalette.ColorRole.Accent, QPalette.ColorRole.Highlight, QPalette.ColorRole.Link):
-        palette.setColor(role, QColor(BLUE))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(WHITE))
-    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(SLATE))
-    app.setPalette(palette)
-    app.setFont(text_font(13))
-    app.setStyleSheet(app_style())
+    app.setFont(text_font(14))
+    _colour(app)
+    app.styleHints().colorSchemeChanged.connect(lambda _scheme: _colour(app))
 
 
-def panel_style(cloth: Cloth) -> str:
-    """Everything on a panel takes its colours from the panel's cloth."""
+def panel_style(greys: Shade) -> str:
+    """What is on a panel that lies over other windows."""
     return f"""
-QLabel {{ color: {cloth.ink}; background: transparent; }}
-QLabel#soft {{ color: {cloth.soft}; }}
+QLabel {{ color: {greys.ink}; background: transparent; }}
+QLabel#soft {{ color: {greys.soft}; }}
 QLineEdit {{
-    color: {cloth.ink};
+    color: {greys.ink};
     background: transparent;
     border: none;
-    placeholder-text-color: {cloth.soft};
-    selection-background-color: {BLUE};
-    selection-color: {WHITE};
+    placeholder-text-color: {greys.soft};
+    selection-background-color: {greys.ink};
+    selection-color: {greys.on_ink};
 }}
 QPushButton {{
-    color: {cloth.ink};
-    background: transparent;
+    color: {greys.ink};
+    background: {greys.hover};
     border: 2px solid transparent;
     border-radius: {BUTTON_HEIGHT // 2}px;
-    padding: 0 14px;
+    padding: 0 16px;
 }}
-QPushButton:hover {{ text-decoration: underline; }}
-QPushButton:focus {{ border-color: {cloth.ink}; }}
-QPushButton#solid {{ background: {BLACK}; color: {WHITE}; border-color: {BLACK}; padding: 0 20px; }}
-QPushButton#solid:focus {{ border-color: {BLUE}; }}
-QPushButton#quiet, QPushButton#mode {{ border-radius: {CHIP_HEIGHT // 2}px; }}
-QPushButton#quiet {{ color: {cloth.soft}; padding: 0 6px; }}
-QPushButton#quiet:focus {{ border-color: {BLUE}; }}
-QPushButton#mode {{ color: {BLUE}; border-color: {BLUE}; }}
-QPushButton#mode[active="true"] {{ background: {BLUE}; color: {WHITE}; }}
-QPushButton#mode:focus {{ border-color: {BLACK}; }}
+QPushButton:hover {{ background: {greys.picked}; }}
+QPushButton:focus {{ border-color: {greys.edge}; }}
+QPushButton#solid {{ background: {greys.ink}; color: {greys.on_ink}; padding: 0 20px; }}
+QPushButton#quiet, QPushButton#mode {{ border-radius: {CHIP_HEIGHT // 2}px; padding: 0 12px; }}
+QPushButton#quiet {{ color: {greys.soft}; background: transparent; padding: 0 6px; }}
+QPushButton#quiet:hover {{ color: {greys.ink}; }}
+QPushButton#mode[active="true"] {{ background: {greys.ink}; color: {greys.on_ink}; }}
 """
 
 
-PICTURES = ("down", "right", "right-white", "check", "check-white", "on", "off")
+PICTURES = tuple(f"{name}-{ink}" for name in ("down", "right", "check") for ink in ("day", "night"))
 
 
 def missing_pictures() -> list[str]:
-    """Pictures of the controls that did not come with this copy. Qt says nothing and draws no switch."""
+    """Pictures of the controls that did not come with this copy. Qt says nothing and draws no arrow."""
     return [name for name in PICTURES if not (ART / f"{name}.svg").is_file()]
 
 
-def _art(name: str) -> str:
-    return f'url("{(ART / name).as_posix()}.svg")'
-
-
-def app_style() -> str:
+def app_style(greys: Shade) -> str:
     """The controls in the settings, in questions and in the tray menu. Panels have their own."""
+
+    def art(name: str) -> str:
+        return f'url("{(ART / name).as_posix()}-{greys.name}.svg")'
+
     return f"""
-#sheet, #page, QDialog {{ background: {WHITE}; }}
+#sheet, #page, QDialog {{ background: {greys.window}; }}
+#sheet QLabel, QDialog QLabel {{ background: transparent; }}
+#card {{ background: {greys.card}; border: 1px solid {greys.line}; border-radius: {CARD_RADIUS}px; }}
+#divider {{ background: {greys.line}; }}
 #sheet QLineEdit, #sheet QComboBox, QDialog QLineEdit {{
-    background: {WHITE};
-    color: {BLACK};
-    border: 1px solid {RULE};
-    border-radius: 6px;
-    padding: 0 9px;
-    min-height: 30px;
-    selection-background-color: {BLUE};
-    selection-color: {WHITE};
-    placeholder-text-color: {SLATE};
+    background: {greys.window};
+    color: {greys.ink};
+    border: 1px solid {greys.line};
+    border-radius: 7px;
+    padding: 0 10px;
+    min-height: 32px;
+    selection-background-color: {greys.ink};
+    selection-color: {greys.on_ink};
+    placeholder-text-color: {greys.soft};
 }}
-#sheet QLineEdit:focus, #sheet QComboBox:focus, QDialog QLineEdit:focus {{ border: 2px solid {BLUE}; padding: 0 8px; }}
+#sheet QLineEdit:hover, #sheet QComboBox:hover {{ border-color: {greys.edge}; }}
+#sheet QLineEdit:focus, #sheet QComboBox:focus, QDialog QLineEdit:focus {{ border-color: {greys.ink}; }}
+#sheet #search {{ background: {greys.card}; }}
 #sheet QComboBox::drop-down {{ border: none; width: 28px; }}
-#sheet QComboBox::down-arrow {{ image: {_art("down")}; width: 12px; height: 12px; }}
+#sheet QComboBox::down-arrow {{ image: {art("down")}; width: 12px; height: 12px; }}
 #sheet QComboBox QAbstractItemView {{
-    background: {WHITE};
-    color: {BLACK};
-    border: 1px solid {RULE};
+    background: {greys.card};
+    color: {greys.ink};
+    border: 1px solid {greys.edge};
     outline: none;
-    selection-background-color: {BLUE};
-    selection-color: {WHITE};
+    selection-background-color: {greys.picked};
+    selection-color: {greys.ink};
 }}
-#sheet QCheckBox {{ spacing: 10px; padding: 3px 6px 3px 0; border: 2px solid transparent; border-radius: 8px; }}
-#sheet QCheckBox:focus {{ border-color: #B9C6F6; }}
-#sheet QCheckBox::indicator {{ width: 36px; height: 20px; image: {_art("off")}; }}
-#sheet QCheckBox::indicator:checked {{ image: {_art("on")}; }}
 #sheet QPushButton, QDialog QPushButton {{
-    background: {WHITE};
-    color: {BLACK};
-    border: 1px solid {RULE};
-    border-radius: 15px;
-    padding: 0 16px;
-    min-height: 30px;
-    max-height: 30px;
+    background: {greys.card};
+    color: {greys.ink};
+    border: 1px solid {greys.line};
+    border-radius: 7px;
+    padding: 0 14px;
+    min-height: 32px;
+    max-height: 32px;
 }}
-#sheet QPushButton:hover, QDialog QPushButton:hover {{ background: {WASH}; border-color: {BLUE}; }}
-#sheet QPushButton:focus, QDialog QPushButton:focus {{ border: 2px solid {BLUE}; padding: 0 15px; min-height: 28px; max-height: 28px; }}
-#sheet QPushButton#primary, QDialog QPushButton:default {{ background: {BLUE}; color: {WHITE}; border-color: {BLUE}; font-weight: 600; }}
-#sheet QPushButton#primary:hover, QDialog QPushButton:default:hover {{ background: {BLUE_LIT}; }}
-#sheet QPushButton#primary:focus, QDialog QPushButton:default:focus {{ border-color: {BLACK}; }}
-#sheet QPushButton#primary:disabled {{ background: #E9ECF3; color: {SLATE}; border-color: #E9ECF3; }}
-#rail {{ background: {BLUE}; color: {WHITE}; border: none; outline: none; padding: 14px 0 14px 12px; }}
-#rail::item {{ padding: 0 12px; border: none; border-top-left-radius: 9px; border-bottom-left-radius: 9px; }}
-#rail::item:hover {{ background: {BLUE_LIT}; }}
-#rail::item:disabled {{ background: transparent; color: {MIST}; }}
-#rail::item:selected {{ background: {WHITE}; color: {BLUE}; }}
-#sheet QTreeWidget {{ background: {WHITE}; color: {BLACK}; border: 1px solid {HAIR}; border-radius: 6px; outline: none; }}
-#sheet QTreeWidget::item {{ border: none; padding: 0 6px; }}
-#sheet QTreeWidget::item:hover {{ background: {WASH}; }}
-#sheet QTreeWidget::item:disabled {{ background: transparent; color: {SLATE}; }}
-#sheet QTreeWidget::item:selected {{ background: {BLUE}; color: {WHITE}; }}
+#sheet QPushButton:hover, QDialog QPushButton:hover {{ background: {greys.hover}; border-color: {greys.edge}; }}
+#sheet QPushButton:focus, QDialog QPushButton:focus {{ border-color: {greys.ink}; }}
+#sheet QPushButton#primary, QDialog QPushButton:default {{
+    background: {greys.ink};
+    color: {greys.on_ink};
+    border-color: {greys.ink};
+    font-weight: 600;
+}}
+#sheet QPushButton#primary:focus, QDialog QPushButton:default:focus {{ border: 2px solid {greys.edge}; }}
+#sheet QPushButton#primary:disabled {{
+    background: transparent;
+    color: {greys.soft};
+    border-color: {greys.line};
+}}
+#rail {{ background: {greys.rail}; color: {greys.ink}; border: none; outline: none; padding: 14px 10px; }}
+#rail::item {{ padding: 0 10px; border-radius: 7px; margin: 1px 0; }}
+#rail::item:hover {{ background: {greys.hover}; }}
+#rail::item:selected {{ background: {greys.picked}; color: {greys.ink}; }}
+#rail::item:disabled {{ background: transparent; color: {greys.soft}; }}
+#sheet QTreeWidget {{
+    background: {greys.card};
+    color: {greys.ink};
+    border: 1px solid {greys.line};
+    border-radius: {CARD_RADIUS}px;
+    padding: 5px;
+    outline: none;
+}}
+#sheet QTreeWidget::item {{ border: none; padding: 0 8px; }}
+#sheet QTreeWidget::item:hover {{ background: {greys.hover}; }}
+#sheet QTreeWidget::item:disabled {{ background: transparent; color: {greys.soft}; }}
+#sheet QTreeWidget::item:selected {{ background: {greys.picked}; color: {greys.ink}; }}
+#sheet QScrollArea {{ background: {greys.window}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #B4BBC9; border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: {SLATE}; }}
+QScrollBar::handle:vertical {{ background: {greys.picked}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {greys.edge}; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
-QToolTip {{ background: {BLACK}; color: {WHITE}; border: none; padding: 5px 8px; }}
-QMenu {{ background: {WHITE}; color: {BLACK}; border: 1px solid {HAIR}; padding: 6px 0; }}
-QMenu::item {{ padding: 6px 30px 7px 34px; }}
-QMenu::item:selected {{ background: {BLUE}; color: {WHITE}; }}
-QMenu::item:disabled {{ background: transparent; color: {SLATE}; }}
-QMenu::separator {{ height: 1px; background: {HAIR}; margin: 6px 0; }}
-QMenu::indicator {{ width: 14px; height: 14px; left: 11px; }}
-QMenu::indicator:checked {{ image: {_art("check")}; }}
-QMenu::indicator:checked:selected {{ image: {_art("check-white")}; }}
-QMenu::right-arrow {{ image: {_art("right")}; width: 12px; height: 12px; right: 10px; }}
-QMenu::right-arrow:selected {{ image: {_art("right-white")}; }}
+QToolTip {{ background: {greys.card}; color: {greys.ink}; border: 1px solid {greys.edge}; padding: 5px 8px; }}
+QMenu {{ background: {greys.card}; color: {greys.ink}; border: 1px solid {greys.edge}; padding: 5px; }}
+QMenu::item {{ padding: 6px 30px 7px 32px; border-radius: 5px; }}
+QMenu::item:selected {{ background: {greys.picked}; }}
+QMenu::item:disabled {{ background: transparent; color: {greys.soft}; }}
+QMenu::separator {{ height: 1px; background: {greys.line}; margin: 5px 0; }}
+QMenu::indicator {{ width: 14px; height: 14px; left: 9px; }}
+QMenu::indicator:checked {{ image: {art("check")}; }}
+QMenu::right-arrow {{ image: {art("right")}; width: 12px; height: 12px; right: 10px; }}
 """

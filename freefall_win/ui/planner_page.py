@@ -7,7 +7,7 @@ import logging
 import threading
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QFont, QPalette
+from PySide6.QtGui import QBrush, QFont
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -24,6 +23,7 @@ from .. import api_keys, api_providers, model_lists, settings
 from ..api_providers import API_PROVIDERS
 from ..model_lists import ListProblem, Model
 from . import theme
+from .controls import PAGE_TITLE, ROW_SIDE, Card, heading, page_layout, soft
 
 log = logging.getLogger("freefall_win")
 
@@ -34,24 +34,9 @@ ABOUT_PLANS = {
 }
 CLAUDE_MODELS = tuple(Model(name, f"Claude {name.title()}") for name in ("sonnet", "opus", "haiku", "fable"))
 SUGGESTED = "Suggested"
-ROW_HEIGHT = 30
-PAGE_TITLE = 28  # pixels
+ROW_HEIGHT = 32
 TITLE_WIDTH = 270  # the rest of a row is for the name the service uses
 NAME = Qt.ItemDataRole.UserRole
-
-
-def soft(text: str = "") -> QLabel:
-    """A line of explanation."""
-    label = QLabel(text)
-    label.setWordWrap(True)
-    label.setForegroundRole(QPalette.ColorRole.PlaceholderText)
-    return label
-
-
-def heading(text: str = "", pixels: float = 16) -> QLabel:
-    label = QLabel(text)
-    label.setFont(theme.title_font(pixels))
-    return label
 
 
 class PlannerPage(QWidget):
@@ -62,8 +47,6 @@ class PlannerPage(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setObjectName("page")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.planner = settings.PLANNER_CLAUDE
         self._current = settings.Settings()
         self._lists: dict[str, tuple[Model, ...]] = {}  # what the services said since Freefall was started
@@ -93,17 +76,22 @@ class PlannerPage(QWidget):
         self.remove_button.clicked.connect(lambda: self.key_removed.emit(self.planner))
         self.key_link = QLabel()
         self.key_link.setOpenExternalLinks(True)
-        widget = QWidget()
-        row = QHBoxLayout(widget)
-        row.setContentsMargins(0, 0, 0, 0)
-        for part in (self.key_state, self.key_button, self.remove_button):
-            row.addWidget(part)
+        card = Card()
+        row = QHBoxLayout()
+        row.setContentsMargins(ROW_SIDE, 10, ROW_SIDE, 10)
+        row.setSpacing(8)
+        row.addWidget(self.key_state)
         row.addStretch(1)
         row.addWidget(self.key_link)
-        return widget
+        row.addSpacing(8)
+        row.addWidget(self.remove_button)
+        row.addWidget(self.key_button)
+        card.add(row)
+        return card
 
     def _build_search(self) -> QLineEdit:
         search = QLineEdit()
+        search.setObjectName("search")
         search.setClearButtonEnabled(True)
         search.setPlaceholderText("Search, or type a model's name")
         search.setMaxLength(api_providers.MAX_MODEL_CHARS)
@@ -130,9 +118,7 @@ class PlannerPage(QWidget):
         footer = QHBoxLayout()
         footer.addWidget(self.note, 1)
         footer.addWidget(self.use_button, 0, Qt.AlignmentFlag.AlignBottom)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 22, 32, 22)
-        layout.setSpacing(8)
+        layout = page_layout(self)
         layout.addWidget(self.title)
         layout.addWidget(self.about)
         layout.addSpacing(8)
@@ -176,8 +162,8 @@ class PlannerPage(QWidget):
         source = api_keys.source(provider.name)
         self.key_state.setText(
             {
-                api_keys.SAVED: "Saved in Windows Credential Manager on this PC",
-                api_keys.FROM_WINDOWS: f"From the Windows variable {provider.key_env}",
+                api_keys.SAVED: "Saved in Windows Credential Manager",
+                api_keys.FROM_WINDOWS: f"From {provider.key_env} in Windows",
             }.get(source, "No key yet")
         )
         self.key_button.setText(

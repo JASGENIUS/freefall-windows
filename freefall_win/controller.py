@@ -16,7 +16,8 @@ from .claude_engine import SOURCE as SOURCE_CLAUDE
 from .events import UiEvent
 from .progress import LOOK, Progress, step_words
 from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, key_question, log_line, outcome, recipient_question
-from .session import HELD_BACK, SessionConfig, SessionRunner, pointer_home
+from .session import HELD_BACK, SessionConfig, pointer_home
+from .session_runner import SessionRunner
 from .speech_control import AUDIO, HEARD, PAUSED, VOICE_ERROR, SpeechControl, transcript
 from .ui.agent_cursor import AgentCursor, step_tag
 from .ui.hotkey import HOTKEY_ID, HotkeyFilter
@@ -142,6 +143,9 @@ class Controller(SpeechControl, QObject):
         general.auto_update_chosen.connect(lambda on: self._apply(self.settings.with_(auto_update=on)))
         general.transcript_chosen.connect(lambda on: self._apply(self.settings.with_(transcript=on)))
         general.update_requested.connect(self.updater.ask)
+        self.window.pointer.chosen.connect(
+            lambda shape, colour: self._apply(self.settings.with_(pointer=shape, pointer_colour=colour))
+        )
 
     # ------------------------------------------------------------- start and stop
     def start(self, first_request: str = "") -> None:
@@ -295,6 +299,7 @@ class Controller(SpeechControl, QObject):
         self.window.show_settings(self.settings)
         self.prompt.show_settings(self.settings)
         self.tray.show_settings(self.settings)
+        self.cursor.wear(self.settings.pointer, self.settings.pointer_colour)
 
     def _apply(self, new: settings.Settings) -> None:
         old, self.settings = self.settings, new
@@ -520,6 +525,14 @@ class Controller(SpeechControl, QObject):
         if not self._outcome_waits:
             self._show_outcome()
         self._next_in_line()
+        self._load_speech()
+
+    def _load_speech(self) -> None:
+        """Once, when the brain is up: loading beside it made both take four seconds longer. Not during a task: the
+        user's mouse passes through Freefall then, and loading holds up everything in here."""
+        if self._speech_waits and self._ready and not self._busy:
+            self._speech_waits = False
+            voice.warm(self.settings.speech_model)
 
     def _show_outcome(self) -> None:
         self._outcome_waits = False
@@ -540,12 +553,10 @@ class Controller(SpeechControl, QObject):
             case events.CONNECTED:
                 self._ready, self._down, self._capture_problem = True, "", ""
                 self._warm_claude()
-                if self._speech_waits:  # loading speech beside the brain made both take four seconds longer
-                    self._speech_waits = False
-                    voice.warm(self.settings.speech_model)
                 request, self._first_request = self._first_request, ""
                 if request:
                     self.submit(request)
+                self._load_speech()
             case events.CLOSED:
                 self._ready = False
                 self._down = f"Freefall is disconnected. {event.text} Use Restart in the tray menu."

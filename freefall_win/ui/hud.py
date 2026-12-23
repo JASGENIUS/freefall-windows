@@ -29,8 +29,9 @@ TALK_HINT = "Let go when you have said it."
 QUESTION = "Allow this step?"
 WORKING = "Working"  # the brain's word for any step: the step's own name says more
 PAUSED = "Paused"  # the user is using the computer: it is their turn
-SIDE = 20
-BODY_WIDTH = theme.HUD_WIDTH - 2 * SIDE
+SIDE, BESIDE = 18, 12  # around everything, and between the parachute and the words
+CHUTE = 26
+BODY_WIDTH = theme.HUD_WIDTH - 2 * SIDE - CHUTE - BESIDE
 
 
 def hide_delay_ms(text: str) -> int:
@@ -51,7 +52,7 @@ class Hud(FloatingPanel):
     confirm_answered = Signal(str, bool)
 
     def __init__(self) -> None:
-        super().__init__(theme.HUD_WIDTH, takes_focus=False)
+        super().__init__(theme.HUD_WIDTH, takes_focus=False, chute=CHUTE)
         self._confirm_id: str | None = None
         self._seconds_left = 0
         self._screen_rect: QRect | None = None
@@ -59,20 +60,25 @@ class Hud(FloatingPanel):
         self._hinting = False  # the line under the title says how to talk
         self._action = ""
 
-        self.state = _label(theme.title_font(20))
+        self.state = _label(theme.title_font(17))
         self.step = _label(theme.text_font(13), "soft")
         self.body = _label(theme.text_font(14))
         self.body.setWordWrap(True)
         self.body.setFixedWidth(BODY_WIDTH)  # a fixed width makes a wrapped label's height exact
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.marks = StepMarks()
+        self.marks.set_ink(self.greys.ink)
         # A hint, not a button: while the planner acts the card passes clicks through.
         self.stop_hint = _label(theme.text_font(12.5, QFont.Weight.Medium), "soft")
         self.stop_hint.setText(STOP_HINT)
 
-        layout = QVBoxLayout(self.panel)
-        layout.setContentsMargins(SIDE, 12, SIDE, 14)
-        layout.setSpacing(4)
+        beside = QHBoxLayout(self.panel)
+        beside.setContentsMargins(SIDE, 14, SIDE, 16)
+        beside.setSpacing(BESIDE)
+        beside.addWidget(self.chute, 0, Qt.AlignmentFlag.AlignTop)
+        layout = QVBoxLayout()
+        layout.setSpacing(3)
+        beside.addLayout(layout, 1)
         layout.addWidget(self.state)
         layout.addWidget(self.step)
         layout.addWidget(self.body)
@@ -105,7 +111,7 @@ class Hud(FloatingPanel):
             button.setFixedHeight(theme.BUTTON_HEIGHT)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, answer=approved: self._answer(answer))
-        self.countdown = _label(theme.title_font(20))
+        self.countdown = _label(theme.text_font(13), "soft")
         self.confirm_row = QWidget()
         row = QHBoxLayout(self.confirm_row)
         row.setContentsMargins(0, 10, 0, 0)
@@ -136,7 +142,7 @@ class Hud(FloatingPanel):
         self._hide_timer.stop()
         self._end_confirm()
         self.state.setText(self._action if label == WORKING and self._action else label)
-        self._wear(theme.YOUR_TURN if label == PAUSED else theme.AT_WORK)
+        self.set_signal(theme.YOUR_TURN if label == PAUSED else theme.AT_WORK)
         self._set_busy(True)
         if self._hinting:
             self._hinting = False
@@ -156,7 +162,7 @@ class Hud(FloatingPanel):
         self._hide_timer.stop()
         self.clear()
         self.state.setText("Listening")
-        self._wear(theme.AT_WORK)
+        self.set_signal(theme.AT_WORK)
         self._set_busy(False)
         self.show_step(TALK_HINT)
         self._hinting = True
@@ -172,7 +178,7 @@ class Hud(FloatingPanel):
         """The task is over: show the answer and let the card be clicked again."""
         self._end_confirm()
         self.state.setText(label)
-        self._wear(theme.TONES[tone])
+        self.set_signal(theme.TONES[tone])
         self._set_busy(False)
         self.step.hide()
         if text:
@@ -187,7 +193,7 @@ class Hud(FloatingPanel):
         self._confirm_id = confirm_id
         self._seconds_left = max(0, int(seconds))
         self.state.setText(QUESTION)
-        self._wear(theme.YOUR_TURN)
+        self.set_signal(theme.YOUR_TURN)
         self._set_busy(False)
         self.step.hide()
         self.body.setText(self._to_agree_to(summary))
@@ -207,9 +213,10 @@ class Hud(FloatingPanel):
         width_of = self.body.fontMetrics().horizontalAdvance
         return re.sub(r"\S+", lambda w: BREAK_HERE.join(w[0]) if width_of(w[0]) > BODY_WIDTH else w[0], summary)
 
-    def _wear(self, cloth: theme.Cloth) -> None:
-        self.set_cloth(cloth)
-        self.marks.set_ink(cloth.ink)
+    def _dress(self, *scheme) -> None:
+        super()._dress(*scheme)
+        if marks := getattr(self, "marks", None):  # the first time there are none yet
+            marks.set_ink(self.greys.ink)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy

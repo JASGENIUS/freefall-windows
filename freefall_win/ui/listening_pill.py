@@ -42,22 +42,24 @@ def pill_text(state: str, wake_word: str, heard: str = "") -> str:
 
 class ListeningPill(FloatingPanel):
     def __init__(self) -> None:
-        super().__init__(None, takes_focus=False, radius=theme.PILL_RADIUS)
+        super().__init__(None, takes_focus=False, radius=theme.PILL_RADIUS, chute=14)
         self.state, self.heard = IDLE, ""
         self.panel.setFixedHeight(theme.PILL_HEIGHT)
         self.label = QLabel()
-        self.label.setFont(theme.text_font(13, QFont.Weight.DemiBold))
+        self.label.setFont(theme.text_font(12.5, QFont.Weight.Medium))
         self.label.setTextFormat(Qt.TextFormat.PlainText)
         row = QHBoxLayout(self.panel)
-        row.setContentsMargins(16, 0, 16, 2)
+        row.setContentsMargins(12, 0, 14, 1)
+        row.setSpacing(7)
+        row.addWidget(self.chute)
         row.addWidget(self.label)
         self.show_state(IDLE, "")
 
     def show_state(self, state: str, wake_word: str, heard: str = "") -> None:
         self.state, self.heard = state, heard
         self.label.setText(pill_text(state, wake_word, heard))
-        # Yellow while everything said is taken as a request: nobody should overlook that.
-        self.set_cloth(theme.YOUR_TURN if state == AWAKE else theme.AT_WORK)
+        # Turned around while everything said is taken as a request: nobody should overlook that.
+        self.set_signal(theme.YOUR_TURN if state == AWAKE else theme.AT_WORK, loud=state == AWAKE)
 
     def present(self, screen_rect) -> None:
         """Show it at the top of `screen_rect`, or move it there."""

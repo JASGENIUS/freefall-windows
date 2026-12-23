@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
-import threading
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,7 +20,6 @@ from freefall.act.backend import make_input_backend
 from freefall.act.executor import Executor
 from freefall.act.interrupt import UserInputMonitor
 from freefall.act.mapping import Mapping
-from freefall.capture.backends import make_backend
 from freefall.capture.displays import cursor_position, display_at, list_displays, pick_display
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
@@ -32,9 +30,11 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from . import CLIENT_NAME, events, pause, pointer_loan, protocol, win32
+from .desktop_picture import make_backend
 from .events import EventSink, UiEvent
 from .pointer_loan import BORROWING_VERBS, PointerLoan
 from .screen import LONG_WAIT_MS, PlannerCall, ScreenWatch, Step, wait_for_screen
+from .user_watch import UserWatch
 
 CAPTURE_FPS = 4.0
 CAPTURE_FPS_ALL = 3.0  # grabbing the whole desktop costs about twice as much
@@ -218,7 +218,7 @@ class Session:
             self._killswitch,
             live=cfg.mode == protocol.MODE_DRIVE,
         )
-        self._monitor = UserInputMonitor(self._killswitch, self._user_input_from_hook, self._escape_from_hook)
+        self._watch = UserWatch(UserInputMonitor, self._killswitch, self._user_input_from_hook, self._escape_from_hook)
         self._loan = PointerLoan()  # the user's mouse pointer goes back to them after each click
         self._return_when_idle = False  # the request ended while a line was still running
         self._pause = pause.Pause()
@@ -242,7 +242,7 @@ class Session:
         try:
             async with connect(self.cfg.url, max_size=MAX_MESSAGE_BYTES, proxy=None) as ws:
                 self._ws = ws
-                self._start_monitor()
+                self._try_watch()
                 await self._handshake()
                 self._start_capture()
                 async with asyncio.TaskGroup() as group:
@@ -261,14 +261,20 @@ class Session:
             self._shutdown()
             self._emit(events.CLOSED, reason)
 
-    def _start_monitor(self) -> None:
-        """Watch for Esc twice and for the user taking over. Act mode does not run without it."""
-        self._monitor.start()
-        if not self._monitor.error:
-            return
-        if self.cfg.mode == protocol.MODE_DRIVE:
-            raise ValueError(f"Act mode is off because Esc twice could not be set up: {self._monitor.error}")
-        self._emit(events.ERROR, f"Esc twice is not available: {self._monitor.error}", code="monitor")
+    def _try_watch(self) -> None:
+        """Say right away when Esc twice cannot be had on this PC."""
+        if problem := self._watch_user():
+            raise ValueError(problem)
+        self._watch.stop()
+
+    def _watch_user(self) -> str:
+        """Watch for Esc twice and for the user taking over. Returns why nothing may run: Act mode never does without."""
+        error = self._watch.start()
+        if error and self.cfg.mode == protocol.MODE_DRIVE:
+            return f"Act mode is off because Esc twice could not be set up: {error}"
+        if error:
+            self._emit(events.ERROR, f"Esc twice is not available: {error}", code="monitor")
+        return ""
 
     def _shutdown(self) -> None:
         if self._capture_retry is not None:
@@ -279,8 +285,7 @@ class Session:
             self._capturer = None
         self._executor.release_all()
         self._loan.give_back()
-        with contextlib.suppress(Exception):  # the hook thread may never have started
-            self._monitor.stop()
+        self._watch.stop()
 
     async def _handshake(self) -> None:
         displays = list_displays()
@@ -467,6 +472,8 @@ class Session:
                 self._resume_if_settled()
                 if self._return_when_idle:
                     await self.return_pointer()
+                elif not self._requested:
+                    self._watch.stop()
             await self._send("computer.command.results", {"results": [result]})
 
     async def _run_command(self, wire: dict[str, Any]) -> dict[str, Any]:
@@ -506,6 +513,8 @@ class Session:
         """Post one line as real input. Returns the error, or None when it ran."""
         if self._killswitch.stopped:
             return "stopped"
+        if problem := self._watch_user():
+            return problem
         if frame is None:
             return "no_frame_mapping"
         try:
@@ -655,7 +664,7 @@ class Session:
     def _fresh_killswitch(self) -> None:
         self._killswitch = KillSwitch()
         self._executor.killswitch = self._killswitch
-        self._monitor.killswitch = self._killswitch
+        self._watch.use(self._killswitch)
 
     # ------------------------------------------------------------- requests
     async def prepare(self) -> bool:
@@ -664,17 +673,18 @@ class Session:
             self._rearm()  # the earlier stop is over
         if self._pause.on and not self._acting:
             self._fresh_killswitch()  # the last request ended while it was paused
+        self._return_when_idle = False  # a step left from the last request ends that one, not this one
         self._held_since = self._before = None
         self._call = PlannerCall()
         self._pause.clear()  # the Enter or the shortcut that sent the request is not the user stepping in
         if self._capture_failures:
             self._restart_capture()  # do not wait out the retry delay with the user watching
         self.follow_cursor()
-        if await self._new_picture():
-            return True
-        self._stop_input("escape", BLIND)
-        self._emit(events.ERROR, BLIND, code="screen")
-        return False
+        problem = self._watch_user() or ("" if await self._new_picture() else BLIND)
+        if problem:
+            self._stop_input("escape", problem)
+            self._emit(events.ERROR, problem, code="screen")
+        return not problem
 
     async def submit(self, text: str) -> None:
         async with self._going_out:
@@ -705,8 +715,10 @@ class Session:
         self._requested = False
         if self._capturer is not None:
             self._capturer.rest()
-        if not self._acting and self._executor.held.button is None:
-            self._loan.give_back()
+        if not self._acting:
+            self._watch.stop()
+            if self._executor.held.button is None:
+                self._loan.give_back()
 
     async def audio(self, pcm: bytes) -> None:
         await self._ws.send(protocol.media(protocol.MEDIA_AUDIO_IN, self.clock.now(), 0, pcm))
@@ -721,79 +733,3 @@ class Session:
 
 class _SessionOver(Exception):
     """The reader finished: unwind the task group."""
-
-
-class SessionRunner:
-    """A Session on its own thread, with calls any thread may make."""
-
-    def __init__(self, cfg: SessionConfig, sink: EventSink):
-        self._cfg = cfg
-        self._sink = sink
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._session: Session | None = None
-        self._ready = threading.Event()
-        self._thread = threading.Thread(target=self._main, name="freefall-session", daemon=True)
-
-    def start(self) -> SessionRunner:
-        self._thread.start()
-        self._ready.wait(5.0)
-        return self
-
-    def _main(self) -> None:
-        self._loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(self._loop)
-        self._session = Session(self._cfg, self._sink)
-        self._ready.set()
-        try:
-            self._loop.run_until_complete(self._session.run())
-        finally:
-            self._loop.close()
-
-    def _call(self, name: str, *args: Any) -> None:
-        if self._loop is None or self._session is None or self._loop.is_closed():
-            return
-        coroutine = getattr(self._session, name)(*args)
-        try:
-            future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
-        except RuntimeError:  # the loop closed between the check and the call
-            coroutine.close()
-            return
-        future.add_done_callback(self._report)
-
-    def _report(self, future: Any) -> None:
-        if future.cancelled():
-            return
-        exc = future.exception()
-        if exc is not None and not isinstance(exc, ConnectionClosed):
-            self._sink(UiEvent(events.ERROR, f"{type(exc).__name__}: {exc}", {"code": "client"}))
-
-    def prepare(self) -> None:
-        self._call("prepare")
-
-    def submit(self, text: str) -> None:
-        self._call("submit", text)
-
-    def confirm(self, confirm_id: str, approved: bool) -> None:
-        self._call("confirm", confirm_id, approved)
-
-    def stop_task(self) -> None:
-        self._call("stop_task")
-
-    def steps_announced(self, lines: Sequence[str]) -> None:
-        self._call("steps_announced", lines)
-
-    def hold_steps(self, holding: bool) -> None:
-        self._call("hold_steps", holding)
-
-    def return_pointer(self) -> None:
-        self._call("return_pointer")
-
-    def audio(self, pcm: bytes) -> None:
-        self._call("audio", pcm)
-
-    def audio_end(self) -> None:
-        self._call("audio_end")
-
-    def close(self) -> None:
-        self._call("close")
-        self._thread.join(timeout=5.0)

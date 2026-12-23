@@ -17,7 +17,8 @@ from PIL import Image
 from freefall_win import brainproc, events
 from freefall_win import session as session_module
 from freefall_win.api_providers import API_PROVIDERS
-from freefall_win.session import SessionConfig, SessionRunner
+from freefall_win.session import SessionConfig
+from freefall_win.session_runner import SessionRunner
 
 GOOD, WRONG = "made-up-key-that-is-right", "made-up-key-that-is-wrong"
 REPLY = '<think>\nclick 1 1\n</think>click 500 500\ndone "It works."\n'

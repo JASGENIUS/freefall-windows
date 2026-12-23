@@ -138,6 +138,15 @@ def test_updates_come_by_themselves_unless_the_file_turns_that_off():
     assert settings.from_mapping({"auto_update": False}).auto_update is False
 
 
+@pytest.mark.parametrize("nonsense", ["anvil", "", None, 7, ["arrow"], {"arrow": 1}])
+def test_a_pointer_nobody_can_draw_becomes_the_parachute(nonsense):
+    read = settings.from_mapping({"pointer": nonsense, "pointer_colour": nonsense})
+    kept = settings.from_mapping({"pointer": "dot", "pointer_colour": "pink"})
+
+    assert (read.pointer, read.pointer_colour) == ("parachute", "white")
+    assert (kept.pointer, kept.pointer_colour) == ("dot", "pink")
+
+
 def test_a_model_picked_for_a_planner_is_kept_and_a_default_is_not_written_down():
     start = settings.Settings(api_models={"openrouter": "a/b"})
 

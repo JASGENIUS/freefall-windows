@@ -31,7 +31,7 @@ class PromptBar(FloatingPanel):
 
         self.field = QLineEdit()
         self.field.setPlaceholderText(PLACEHOLDER)
-        self.field.setFont(theme.title_font(17, QFont.Weight.Normal))
+        self.field.setFont(theme.text_font(16))
         self.field.setMaxLength(MAX_REQUEST_CHARS)
         self.field.setAccessibleName("Request")
         self.field.returnPressed.connect(self._submit)
@@ -44,8 +44,10 @@ class PromptBar(FloatingPanel):
 
         # One row: small enough to sit at the top of the screen without covering much.
         row = QHBoxLayout(self.panel)
-        row.setContentsMargins(20, 10, 16, 12)
+        row.setContentsMargins(16, 10, 12, 11)
         row.setSpacing(8)
+        row.addWidget(self.chute)
+        row.addSpacing(3)
         row.addWidget(self.field, 1)
         row.addWidget(self.planner_chip)
         row.addWidget(self.mode_chip)
@@ -55,7 +57,7 @@ class PromptBar(FloatingPanel):
     def _chip(name: str, tooltip: str) -> QPushButton:
         chip = QPushButton()
         chip.setObjectName(name)
-        chip.setFont(theme.text_font(13, QFont.Weight.DemiBold))
+        chip.setFont(theme.text_font(13, QFont.Weight.Medium))
         chip.setFixedHeight(theme.CHIP_HEIGHT)
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
         chip.setToolTip(tooltip)

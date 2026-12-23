@@ -15,7 +15,8 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall_win import brainproc
 from freefall_win import session as session_module
 from freefall_win.pointer_loan import PointerLoan
-from freefall_win.session import SessionConfig, SessionRunner
+from freefall_win.session import SessionConfig
+from freefall_win.session_runner import SessionRunner
 
 KEY_A = 0x41
 

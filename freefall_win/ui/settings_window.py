@@ -1,43 +1,49 @@
 """The settings window: a list on the left, and the page for what is picked there on the right.
 
-A blue rail with the pages, and the open one is a white tab that runs on into its page. It changes nothing itself: it says what the user picked, and the
-controller shows the settings again once they are changed."""
+It changes nothing itself: it says what the user picked, and the controller shows the settings again once they
+are changed."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QScrollArea, QStackedWidget, QWidget
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, QSizeF, Qt
+from PySide6.QtGui import QFont, QIcon, QPainter
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QListWidget,
+    QListWidgetItem,
+    QScrollArea,
+    QStackedWidget,
+    QStyledItemDelegate,
+    QWidget,
+)
 
 from .. import settings, win32
 from . import theme
 from .general_page import GeneralPage
 from .planner_page import PlannerPage
+from .pointer_page import PointerPage
 from .widgets import app_icon
 
-SIZE = (820, 660)
-RAIL_WIDTH = 200
-ROW_HEIGHT = 34
-DOT = 8
-GENERAL = "general"
+SIZE = (840, 700)
+RAIL_WIDTH = 196
+ROW_HEIGHT = 36
+TICK = 14
+GENERAL, POINTER = "general", "pointer"
 PAGE = Qt.ItemDataRole.UserRole
+IN_USE = PAGE + 1
 
 
-def _dot(in_use: bool) -> QIcon:
-    """A dot before the planner in use, and as much room before the others."""
-    icon = QIcon()
-    for mode, colour in ((QIcon.Mode.Normal, theme.WHITE), (QIcon.Mode.Selected, theme.BLUE)):
-        pixmap = QPixmap(4 * DOT, 4 * DOT)  # drawn large, for sharp screens
-        pixmap.fill(Qt.GlobalColor.transparent)
-        if in_use:
-            painter = QPainter(pixmap)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(colour))
-            painter.drawEllipse(pixmap.rect())
-            painter.end()
-        icon.addPixmap(pixmap, mode)
-    return icon
+class Rail(QStyledItemDelegate):
+    """The rows of the list on the left. The planner in use has a tick."""
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        super().paint(painter, option, index)
+        if index.data(IN_USE):
+            box = QRectF(option.rect)
+            spot = box.topRight() + QPointF(-TICK - 14, (box.height() - TICK) / 2)
+            QIcon(str(theme.ART / f"check-{theme.shade().name}.svg")).paint(
+                painter, QRectF(spot, QSizeF(TICK, TICK)).toRect()
+            )
 
 
 class SettingsWindow(QWidget):
@@ -51,34 +57,41 @@ class SettingsWindow(QWidget):
         self._current = settings.Settings()
         self.general = GeneralPage(display_count)
         self.planner = PlannerPage()
+        self.pointer = PointerPage()
         self.pages = QListWidget()
         self.pages.setAccessibleName("Pages")
         self.pages.setObjectName("rail")
         self.pages.setFixedWidth(RAIL_WIDTH)
         self.pages.setFont(theme.text_font(14))
-        self.pages.setIconSize(QSize(DOT, DOT))
-        for page, name in ((GENERAL, "General"), ("", "Planner"), *settings.PLANNER_NAMES.items()):
+        self.pages.setItemDelegate(Rail(self.pages))
+        own = ((GENERAL, "General"), (POINTER, "Pointer"), ("", "Who plans"))
+        for page, name in (*own, *settings.PLANNER_NAMES.items()):
             item = QListWidgetItem(name)
             item.setData(PAGE, page)
             item.setSizeHint(QSize(0, ROW_HEIGHT))
-            item.setIcon(_dot(in_use=False))
             if not page:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)  # a title over the planners
                 item.setFont(theme.text_font(12, QFont.Weight.DemiBold))
             self.pages.addItem(item)
         self.pages.currentItemChanged.connect(lambda *_: self._show_page())
-        scroll = QScrollArea()  # for a small screen, or large text
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(self.general)
         self.stack = QStackedWidget()
-        self.stack.addWidget(scroll)
+        for page in (self.general, self.pointer):
+            self.stack.addWidget(self._scrolling(page))
         self.stack.addWidget(self.planner)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.pages)
         layout.addWidget(self.stack, 1)
+
+    @staticmethod
+    def _scrolling(page: QWidget) -> QScrollArea:
+        """For a small screen, or large text."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(page)
+        return scroll
 
     @property
     def page(self) -> str:
@@ -106,16 +119,18 @@ class SettingsWindow(QWidget):
         """The settings as they are now. Keeps the page, and asks nobody anything while the window is closed."""
         self._current = current
         self.general.show_settings(current)
+        self.pointer.show_settings(current)
         for index in range(self.pages.count()):  # the planner in use stands out
             item = self.pages.item(index)
             if item.data(PAGE):
                 in_use = item.data(PAGE) == current.planner
-                item.setFont(theme.text_font(14, QFont.Weight.Bold if in_use else QFont.Weight.Normal))
-                item.setIcon(_dot(in_use))
+                item.setFont(theme.text_font(14, QFont.Weight.DemiBold if in_use else QFont.Weight.Normal))
+                item.setData(IN_USE, in_use)
         if self.isVisible():
             self._show_page()
 
     def _show_page(self) -> None:
-        self.stack.setCurrentIndex(0 if self.page == GENERAL else 1)
-        if self.page != GENERAL:
+        own = (GENERAL, POINTER)
+        self.stack.setCurrentIndex(own.index(self.page) if self.page in own else len(own))
+        if self.page not in own:
             self.planner.show_planner(self.page, self._current)

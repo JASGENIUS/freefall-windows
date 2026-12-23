@@ -80,9 +80,9 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 
 **Watch** and **Act** are the two modes. Watch is the default: Freefall plans each step and shows it, and touches nothing. Act uses the real mouse and keyboard. It asks you once before turning on.
 
-**Your mouse stays yours.** Freefall has its own blue pointer. Windows has only one real pointer and a click has to happen under it, so for each click yours jumps to the target for a moment and comes straight back.
+**Your mouse stays yours.** Freefall has its own pointer, a small parachute that points with the tip of its lines. Pick another shape or colour under **Pointer** in the settings. Windows has only one real pointer and a click has to happen under it, so for each click yours jumps to the target for a moment and comes straight back.
 
-**The colour of the card says whose turn it is.** Blue: Freefall is working. Yellow: it waits for you. White: it is done, or there is something to read. Red: something went wrong. Each mark on the blue card is a step it has done.
+**The parachute on the card says whose turn it is.** Yellow: it waits for you. Red: something went wrong. Otherwise it has the colour of the text. Each mark under the words is a step it has done. The windows follow Windows' light or dark mode.
 
 **It waits for you.** With Claude Code, clicking or typing in Act mode while Freefall works pauses it. Clicks on Freefall's own windows don't count. When you have left the mouse buttons and keyboard alone for a second and a half, it looks at the screen again and carries on. If you are still busy after two minutes, it stops. With any other planner, your click or key press stops the task.
 
@@ -147,7 +147,7 @@ With **Always listening** on:
 
 ## Settings
 
-Right-click the tray icon and open **Settings**. It has a page for each planner, with its key and its model, and a **General** page for the shortcut, the mode, the display, the wake word, updates and the log. What you change there counts at once. The settings close when a task starts, so that the planner can't click on them.
+Right-click the tray icon and open **Settings**. It has a page for each planner, with its key and its model, a **General** page for the shortcut, the mode, the display, the wake word, updates and the log, and a **Pointer** page. What you change there counts at once. The settings close when a task starts, so that the planner can't click on them.
 
 They are kept in `%APPDATA%\Freefall\settings.json`. If you change the file by hand, restart Freefall. Its names for what isn't plain from the window:
 
@@ -158,6 +158,7 @@ They are kept in `%APPDATA%\Freefall\settings.json`. If you change the file by h
 | `claude_model` | `sonnet` | the model Claude Code plans with |
 | `api_models` | none | the model for each service, where you picked another than the first suggestion |
 | `speech_model` | set by setup | `whisper:turbo-gpu` or `whisper:small` |
+| `pointer`, `pointer_colour` | `parachute`, `white` | Freefall's own pointer |
 | `transcript` | `false` | the log of requests and answers, `transcript.log` |
 | `auto_update` | `true` | **Update automatically** |
 
@@ -184,10 +185,10 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 |---|---|
 | `controller.py` | connects planners, session and windows |
 | `speech_control.py` | what you say, by shortcut or always listening, and what becomes of it |
-| `session.py` | the client session: pictures out, steps in, real input |
-| `screen.py` | when pictures are taken, and when a wait can end early |
+| `session.py`, `session_runner.py` | the client session: pictures out, steps in, real input |
+| `screen.py`, `desktop_picture.py` | when pictures are taken, when a wait can end early, and taking them without holding up the desktop |
 | `progress.py` | what it is doing right now, in plain words for the card |
-| `pause.py`, `pointer_loan.py` | staying out of the user's way |
+| `pause.py`, `pointer_loan.py`, `user_watch.py` | staying out of the user's way |
 | `claude_engine.py` | runs Claude Code as the planner |
 | `steering.py` | what you say while it works: change the task, or wait in the queue |
 | `brain.py`, `brainproc.py` | start and stop the brain |

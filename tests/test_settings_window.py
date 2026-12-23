@@ -3,8 +3,9 @@
 import threading
 
 import pytest
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QKeySequence
+from PySide6.QtTest import QTest
 from test_controller import wait_until
 
 from freefall_win import api_keys, model_lists, protocol, settings
@@ -12,7 +13,7 @@ from freefall_win.api_providers import API_PROVIDERS
 from freefall_win.model_lists import ListProblem, Model
 from freefall_win.ui import settings_window
 from freefall_win.ui.planner_page import NAME
-from freefall_win.ui.settings_window import GENERAL, PAGE, SettingsWindow
+from freefall_win.ui.settings_window import GENERAL, IN_USE, POINTER, SettingsWindow
 
 KEY = "made-up-key-0123456789"
 SCREEN = QRect(0, 0, 1920, 1040)
@@ -59,8 +60,32 @@ def test_every_planner_has_a_page_and_the_one_in_use_stands_out(window):
     show(window, GENERAL, planner="gemini")
 
     items = [window.pages.item(i) for i in range(window.pages.count())]
-    assert [item.text() for item in items] == ["General", "Planner", *settings.PLANNER_NAMES.values()]
-    assert [item.text() for item in items if item.font().bold() and item.data(PAGE)] == ["Gemini"]
+    assert [item.text() for item in items] == ["General", "Pointer", "Who plans", *settings.PLANNER_NAMES.values()]
+    assert [item.text() for item in items if item.data(IN_USE)] == ["Gemini"]
+
+
+def test_the_pointer_is_picked_by_shape_and_by_colour(window):
+    show(window, POINTER, pointer="arrow", pointer_colour="red")
+    page, picked = window.pointer, []
+    page.chosen.connect(lambda *choice: picked.append(choice))
+    before = [b.value for b in (*page.shapes.values(), *page.colours.values()) if b.isChecked()]
+
+    page.shapes["parachute"].click()
+    page.colours["pink"].click()
+
+    assert before == ["arrow", "red"] and picked == [("parachute", "red"), ("parachute", "pink")]
+    assert window.stack.currentIndex() == 1 and not window.grab().isNull()
+
+
+def test_a_switch_can_be_clicked_anywhere_and_used_with_the_keyboard(window):
+    show(window, GENERAL, confirmations=True)
+    switch, said = window.general.confirmations, []
+    window.general.confirmations_chosen.connect(said.append)
+
+    QTest.mouseClick(switch, Qt.MouseButton.LeftButton, pos=switch.rect().topLeft() + QPoint(3, 11))
+    QTest.keyClick(switch, Qt.Key.Key_Space)
+
+    assert said == [False, True] and switch.accessibleName() == "Ask before risky steps"
 
 
 def test_without_a_key_nobody_is_asked_and_the_page_says_what_to_do(window, fetched):

@@ -20,7 +20,8 @@ from websockets.asyncio.server import serve
 
 from freefall_win import events, protocol
 from freefall_win import session as session_module
-from freefall_win.session import NOT_OUR_BRAIN, Session, SessionConfig, SessionRunner
+from freefall_win.session import NOT_OUR_BRAIN, Session, SessionConfig
+from freefall_win.session_runner import SessionRunner
 
 HELD: dict = {}  # the session under test, for scripts that act as the user
 
@@ -150,15 +151,16 @@ def test_escape_twice_stops_tells_the_brain_and_is_ready_for_the_next_request():
     switches = []
 
     async def script(brain, ws):
-        monitor = FakeMonitor.made[0]
-        switches.append(monitor.killswitch)
-        monitor.on_kill()
+        executor = FakeExecutor.made[0]
+        await HELD["session"].prepare()
+        switches.append(FakeMonitor.made[-1].killswitch)
+        FakeMonitor.made[-1].on_kill()
         await brain.wait_for("computer.input.nack")
         await asyncio.sleep(0.05)
-        switches.append(monitor.killswitch)  # still the stopped one: the brain has not answered yet
+        switches.append(executor.killswitch)  # still the stopped one: the brain has not answered yet
         await ws.send(brain_says("computer.label.updated", label="Paused"))
         await asyncio.sleep(0.05)
-        switches.append(monitor.killswitch)
+        switches.append(executor.killswitch)
 
     brain = Brain(script)
 
@@ -388,6 +390,76 @@ def test_the_runner_takes_requests_and_answers_from_another_thread():
     assert brain.of("input.text.append")[0].data == {"text": "open notepad"}
     assert brain.of("confirm.reply")[0].data == {"confirm_id": "q1", "approved": True}
     assert of(seen, events.STOPPED)[0].text == "Stopped."
+
+
+# ------------------------------------------------------------------ when the user is watched
+def watching() -> list[bool]:
+    return [monitor.running for monitor in FakeMonitor.made if monitor.running]
+
+
+def test_the_mouse_and_keyboard_are_only_watched_from_a_request_to_its_end():
+    """Every movement of the mouse waits for Freefall while they are, also in a game nobody asked it to touch."""
+    seen = []
+
+    async def script(brain, ws):
+        session = HELD["session"]
+        await asyncio.sleep(0.05)
+        seen.append(watching())
+        FakeCapturer.made[0].emit()
+        await session.prepare()
+        seen.append(watching())
+        await session.return_pointer()
+        seen.append(watching())
+        await ws.send(brain_says("computer.commands", cmds=[click("c1", FakeCapturer.made[0].emit())]))
+        FakeExecutor.made[0].during = lambda: seen.append(watching())  # a line that comes late
+        await brain.wait_for("computer.command.results")
+        seen.append(watching())
+
+    run(Brain(script), mode=protocol.MODE_DRIVE)
+
+    assert seen == [[], [True], [], [True], []]
+
+
+def test_a_step_left_from_the_last_request_does_not_end_the_watch_for_the_next_one():
+    seen = []
+
+    async def script(brain, ws):
+        session, executor = HELD["session"], FakeExecutor.made[0]
+        frame = FakeCapturer.made[0].emit()
+        await session.prepare()
+        again = []
+
+        def during():  # the request ends while its step runs, and the next one is there already
+            again.append(asyncio.ensure_future(session.return_pointer()))
+            again.append(asyncio.ensure_future(session.prepare()))
+
+        executor.during = during
+        await ws.send(brain_says("computer.commands", cmds=[click("c1", frame)]))
+        await brain.wait_for("computer.command.results")
+        FakeCapturer.made[0].emit()
+        await asyncio.gather(*again)
+        await asyncio.sleep(0.05)
+        seen.extend((watching(), session._requested))
+
+    run(Brain(script), mode=protocol.MODE_DRIVE)
+
+    assert seen == [[True], True]
+
+
+def test_nothing_is_done_when_escape_twice_stops_working_between_two_requests():
+    async def script(brain, _ws):
+        await asyncio.sleep(0.05)
+        FakeMonitor.start_error = "no hooks today"
+        FakeCapturer.made[0].emit()
+        await HELD["session"].submit("open notepad")
+        await brain.wait_for("computer.input.nack")
+
+    brain = Brain(script)
+
+    seen = run(brain, mode=protocol.MODE_DRIVE)
+
+    assert "Esc twice could not be set up" in of(seen, events.ERROR)[0].text and events.STOPPED in kinds(seen)
+    assert brain.of("input.text.append") == [] and FakeExecutor.made[0].ran == []
 
 
 # ------------------------------------------------------------------ when the screen is watched

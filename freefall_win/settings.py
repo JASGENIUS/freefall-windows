@@ -34,6 +34,10 @@ DEFAULT_CLAUDE_MODEL = "sonnet"
 DEFAULT_WAKE_WORD = "freefall"
 DISPLAY_ALL = -1  # every display at once
 MAX_DISPLAY = 16
+# Freefall's own pointer, by its name here. The drawings are in ui/parachute.py.
+POINTERS = {"parachute": "Parachute", "arrow": "Arrow", "dot": "Dot"}
+POINTER_COLOURS = ("white", "black", "orange", "yellow", "red", "pink", "green")
+DEFAULT_POINTER, DEFAULT_POINTER_COLOUR = "parachute", "white"
 WAKE_WORD = re.compile(r"|[A-Za-z][A-Za-z ]{2,22}[A-Za-z]")  # empty, or 4 to 24 letters and spaces
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\-\[\]]{0,63}")
 
@@ -55,6 +59,8 @@ class Settings:
     wake_word: str = DEFAULT_WAKE_WORD
     api_models: dict[str, str] = field(default_factory=dict)  # by service, where the user picked another model
     auto_update: bool = True  # look for a newer version by itself, and change to it when nothing is running
+    pointer: str = DEFAULT_POINTER
+    pointer_colour: str = DEFAULT_POINTER_COLOUR
 
     def with_(self, **changes: Any) -> Settings:
         return replace(self, **changes)
@@ -139,6 +145,7 @@ def from_mapping(raw: object) -> Settings:
     speech = raw.get("speech_model")
     claude_model = raw.get("claude_model")
     wake_word = raw.get("wake_word")
+    pointer, colour = raw.get("pointer"), raw.get("pointer_colour")
     return Settings(
         planner=planner if planner in PLANNERS else defaults.planner,
         mode=mode if mode in protocol.MODES else defaults.mode,
@@ -156,6 +163,8 @@ def from_mapping(raw: object) -> Settings:
         else defaults.wake_word,
         api_models=_api_models(raw.get("api_models")),
         auto_update=raw.get("auto_update") is not False,
+        pointer=pointer if isinstance(pointer, str) and pointer in POINTERS else defaults.pointer,
+        pointer_colour=colour if colour in POINTER_COLOURS else defaults.pointer_colour,
     )
 
 

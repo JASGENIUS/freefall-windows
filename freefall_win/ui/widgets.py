@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
 from .. import win32
 from . import theme
+from .parachute import Silk, draw_parachute
 
 DROP_MS = 130
 BLINK_MS = 500
 MARK_HEIGHT = 4
 MARK_WIDTH, MARK_GAP = 14.0, 3.0
-SHADOW_STRENGTH = 17  # the alpha of one layer of the shadow, next to the panel
+SHADOW_STRENGTH = 15  # the alpha of one layer of the shadow, next to the panel
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
 
 
@@ -68,6 +69,25 @@ class StepMarks(QWidget):
         painter.fillRect(following, faint)
 
 
+class Chute(QWidget):
+    """The small parachute on a panel. Its colour says what is going on."""
+
+    def __init__(self, size: int) -> None:
+        super().__init__()
+        self.setFixedSize(size, size)
+        self._colour = theme.BLACK
+
+    def set_colour(self, colour: str) -> None:
+        self._colour = colour
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        silk = Silk(self._colour, f"#80{self._colour[1:]}", self._colour)
+        draw_parachute(painter, QPointF(self.width() / 2, self.height() - 1), self.height() - 2, silk, halo=False)
+
+
 def hanging(rect: QRectF, radius: float) -> QPainterPath:
     """`rect` with round corners at the bottom only: its top is the edge of the screen."""
     path = QPainterPath()
@@ -81,7 +101,7 @@ class FloatingPanel(QWidget):
     The window paints the panel and its shadow itself: an effect on the panel would be worked out again for
     every mark that blinks. Hidden from screen capture, so the planner never sees it."""
 
-    def __init__(self, width: int | None, *, takes_focus: bool, radius: int = theme.PANEL_RADIUS):
+    def __init__(self, width: int | None, *, takes_focus: bool, radius: int = theme.PANEL_RADIUS, chute: int = 22):
         super().__init__(None)
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint
         flags |= Qt.WindowType.NoDropShadowWindowHint
@@ -98,8 +118,11 @@ class FloatingPanel(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(theme.SHADOW, 0, theme.SHADOW, theme.SHADOW)
         outer.addWidget(self.panel)
-        self.cloth: theme.Cloth | None = None
-        self.set_cloth(theme.TO_READ)
+        self.chute = Chute(chute)
+        self.greys: theme.Shade | None = None
+        self.signal, self._loud = theme.TO_READ, False
+        self._dress()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._dress)
         self._capture_hidden = False
         self._drop = QVariantAnimation(self)
         self._drop.setDuration(DROP_MS)
@@ -108,12 +131,21 @@ class FloatingPanel(QWidget):
         self._drop.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._drop.valueChanged.connect(self._hang)
 
-    def set_cloth(self, cloth: theme.Cloth) -> None:
-        if cloth != self.cloth:
-            self.cloth = cloth
+    def set_signal(self, signal: str, *, loud: bool = False) -> None:
+        """What is going on, for the parachute to show. `loud` turns the greys of the panel around."""
+        self.signal, self._loud = signal, loud
+        self._dress()
+
+    def _dress(self, *_scheme) -> None:
+        greys = theme.shade()
+        if self._loud:
+            greys = theme.DAY if greys is theme.NIGHT else theme.NIGHT
+        self.chute.set_colour(theme.SIGNALS[self.signal] or greys.ink)
+        if greys is not self.greys:
+            self.greys = greys
             for part in (self, *self.findChildren(QWidget)):  # Qt passes a new style on only to what has one
                 part.ensurePolished()
-            self.setStyleSheet(theme.panel_style(cloth))
+            self.setStyleSheet(theme.panel_style(greys))
             self.update()
 
     def _hang(self, part: float) -> None:
@@ -139,7 +171,7 @@ class FloatingPanel(QWidget):
         painter = QPainter(self)
         inside = self.panel.geometry().adjusted(self._radius, 0, -self._radius, -self._radius)
         if inside.contains(event.rect()):  # a mark that blinks: there is no edge to draw
-            painter.fillRect(event.rect(), QColor(self.cloth.fill))
+            painter.fillRect(event.rect(), QColor(self.greys.card))
             return
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -147,8 +179,10 @@ class FloatingPanel(QWidget):
             strength = SHADOW_STRENGTH * (1 - reach / (theme.SHADOW - 1)) ** 2
             painter.setBrush(QColor(0, 0, 0, max(1, round(strength))))
             painter.drawPath(hanging(panel.adjusted(-reach, 0, reach, reach), self._radius + reach))
-        painter.setBrush(QColor(self.cloth.fill))
+        painter.setBrush(QColor(self.greys.line))  # seen on a window that has the panel's own colour
         painter.drawPath(hanging(panel, self._radius))
+        painter.setBrush(QColor(self.greys.card))
+        painter.drawPath(hanging(panel.adjusted(1, 0, -1, -1), self._radius - 1))
 
     def place(self, screen_rect: QRect) -> None:
         """Hang it from the middle of the top of `screen_rect`."""
@@ -157,36 +191,19 @@ class FloatingPanel(QWidget):
         self.move(x, screen_rect.y() + theme.FROM_TOP)
 
 
-def draw_canopy(painter: QPainter, size: float) -> None:
-    """An open parachute on a white tile, `size` pixels wide."""
-    unit = size / 32
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(theme.WHITE))
-    painter.drawRoundedRect(QRectF(0, 0, size, size), 7 * unit, 7 * unit)
-    left, right, rim, foot = 3.5 * unit, 28.5 * unit, 17 * unit, 28 * unit
-    dome = QPainterPath(QPointF(left, rim))
-    dome.arcTo(QRectF(left, 4 * unit, right - left, 2 * (rim - 4 * unit)), 180, -180)
-    dome.closeSubpath()
-    panels = 3 if size < 24 else 5  # five of them are a blur in the notification area
-    painter.save()
-    painter.setClipPath(dome)
-    for n in range(panels):
-        cloth = QColor(theme.SUN if n % 2 else theme.BLUE)
-        painter.fillRect(QRectF(left + n * (right - left) / panels, 0, (right - left) / panels + 0.5, rim), cloth)
-    painter.restore()
-    pen = QPen(QColor(theme.BLACK), max(1.0, 1.5 * unit))
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    painter.setPen(pen)
-    for start in (left + unit, right - unit):
-        painter.drawLine(QPointF(start, rim + unit), QPointF(size / 2, foot))
+ICON_SILK = Silk("#FFFFFF", "#8E8E8E", "#FFFFFF")
 
 
 def canopy_picture(size: int) -> QPixmap:
+    """The app icon: a white parachute on a dark tile, which goes with a light and a dark taskbar."""
     pixmap = QPixmap(QSize(size, size))
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    draw_canopy(painter, size)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(theme.BLACK))
+    painter.drawRoundedRect(QRectF(0, 0, size, size), 0.22 * size, 0.22 * size)
+    draw_parachute(painter, QPointF(size / 2, 0.87 * size), 0.76 * size, ICON_SILK, halo=False)
     painter.end()
     return pixmap
 
