@@ -1,8 +1,10 @@
-# Freefall on real Macs. Releases nothing.
+# Freefall opened and used on real Macs, for work on the Mac version. Releases nothing. What has to pass before a release
+# is in test.yml.
 name: mac
 on:
   push:
     branches: [mac]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -45,6 +47,14 @@ jobs:
         if: always()
         run: |
           "$(uv tool dir)/freefall-win/bin/python" -u tests/live_mac/run.py parakeet:v3 whisper:small whisper:turbo
+      - name: An update takes its place, and one that does not start is taken back
+        if: always()
+        env:
+          SOURCE: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+        run: |
+          uv tool install --force --managed-python --python 3.13 "freefall-win @ $SOURCE"
+          "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
+          "$(uv tool dir)/freefall-win/bin/python" -u tests/live_mac/update.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:

@@ -173,7 +173,7 @@ def typed_in(app: str) -> str:
     return str(Access.AXUIElementCopyAttributeValue(field, "AXValue", None)[1]) if field is not None else "no field"
 
 
-def let_it_see() -> None:
+def let_it_see(name: str) -> None:
     """macOS asks once more, and then about once a month, whether the app may go on seeing the screen."""
     import Quartz
 
@@ -186,7 +186,7 @@ def let_it_see() -> None:
         return None
 
     box = wait_for(question, 10)
-    look("first")
+    look(name)
     print("macOS asks whether the app may see the screen:", dict(box) if box else "no")
     if box:
         click(box["X"] + box["Width"] / 2, box["Y"] + 0.805 * box["Height"])
@@ -325,7 +325,7 @@ def main() -> int:
     app = mac_app.install()
     check("macOS finds the app signed", not run("/usr/bin/codesign", "--verify", "--strict", str(app)))
     if pid := opened(app):
-        let_it_see()
+        let_it_see("first")
         ask_something_simple(pid)
         ask(pid)
         at_rest(pid)

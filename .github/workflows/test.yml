@@ -32,9 +32,28 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & (Join-Path (uv tool dir) 'freefall-win\Scripts\python.exe') -I -X utf8 -m freefall_win.selftest
 
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv sync --locked --managed-python --python 3.13
+      - run: uv run pytest -q
+      - name: The package works the way people install it, and the app is made and signed
+        run: |
+          uv tool install --managed-python --python 3.13 .
+          "$(uv tool dir)/freefall-win/bin/python" -I -X utf8 -m freefall_win.selftest
+          "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
+          codesign --verify --strict "$HOME/Applications/Freefall for Mac.app"
+      - name: The program inside the app is the one its source says
+        run: uv tool run --from ziglang==0.17.1 --python 3.12 python scripts/build_launcher.py --check
+
   # Every installed Freefall updates itself to the newest release, so this only runs once all of the above passed.
   release:
-    needs: test
+    needs: [test, mac]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -58,5 +77,5 @@ jobs:
               echo "$tag is already on another commit: $tagged"
               exit 1
             fi
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Freefall for Windows ${tag#v}" --generate-notes
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Freefall ${tag#v}" --generate-notes
           fi
