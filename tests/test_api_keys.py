@@ -39,7 +39,7 @@ def test_a_saved_key_comes_before_the_one_in_windows(monkeypatch):
     before = api_keys.source("gemini")
     api_keys.save("gemini", KEY)
 
-    assert before == api_keys.FROM_WINDOWS and api_keys.look_up("gemini") == (KEY, api_keys.SAVED)
+    assert before == api_keys.FROM_SYSTEM and api_keys.look_up("gemini") == (KEY, api_keys.SAVED)
 
 
 @pytest.mark.parametrize("typed", ["", "short", "two words in here, no key", "x" * 513, "key-with-a\x16-in-it-0123"])
@@ -121,6 +121,6 @@ def test_the_first_question_says_who_gets_the_screen_and_what_becomes_of_it():
 
 def test_the_key_question_says_what_is_there_already():
     assert "leave this empty to remove it" in report.key_question("gemini", api_keys.SAVED)
-    assert "GEMINI_API_KEY" in report.key_question("gemini", api_keys.FROM_WINDOWS)
+    assert "GEMINI_API_KEY" in report.key_question("gemini", api_keys.FROM_SYSTEM)
     none = report.key_question("gemini", "")
     assert "Paste your key." in none and '<a href="https://aistudio.google.com/apikey">' in none

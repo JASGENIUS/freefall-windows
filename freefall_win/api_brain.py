@@ -18,6 +18,8 @@ from freefall.brain import loop
 from freefall.providers import _http, openai_compatible
 from freefall.providers.base import Frame, Message, ProviderError, ToolSpec
 
+from .words import MENU
+
 VENDOR = "nvidia"
 BASE_URL = "https://integrate.api.nvidia.com/v1"
 KEY_ENV = "NVIDIA_API_KEY"
@@ -33,8 +35,8 @@ THINKING_ROOM = 2048
 # run into its time limit, which says nothing about the cause.
 SILENT_S = 30.0
 
-KEY_ADVICE = "Check the key in Freefall's settings. They are in the tray menu."
-MODEL_ADVICE = " Pick another model in Freefall's settings. They are in the tray menu."
+KEY_ADVICE = f"Check the key in Freefall's settings. They are in the {MENU}."
+MODEL_ADVICE = f" Pick another model in Freefall's settings. They are in the {MENU}."
 BLIND_ADVICE = "This model can't see pictures, so it can't use the screen." + MODEL_ADVICE
 BUSY_ADVICE = "This model is too busy to answer right now. Try again later or pick another one in Freefall's settings."
 REFUSED_KEY = re.compile(r"api[ _-]?key", re.IGNORECASE)

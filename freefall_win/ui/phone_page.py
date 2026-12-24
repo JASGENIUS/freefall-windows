@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from .. import phone_link, settings
 from ..phone_link import LinkState
+from ..words import COMPUTER
 from . import theme
 from .controls import PAGE_TITLE, ROW_SIDE, Card, Switch, heading, page_layout, soft
 
@@ -19,16 +20,19 @@ QUIET = 4  # squares of white a scanner needs around the code
 LOOK_MS = 2000  # how often the page looks whether a phone is there
 NOTE = 13
 
-ABOUT = "Hold a button on your phone and talk. Freefall does it on this PC, at home or away."
-IS_OFF = "Your phone reaches this PC through Tailscale, your own private network."
+ABOUT = f"Hold a button on your phone and talk. Freefall does it on this {COMPUTER}, at home or away."
+IS_OFF = f"Your phone reaches this {COMPUTER} through Tailscale, your own private network."
 STARTING = "Opening the way for your phone ..."
 WAITING = "Ready. No phone has the page open."
 HERE = "Your phone is connected."
 HOW = (
-    "It needs the Tailscale app, signed in to the same account as this PC.\n\n"
+    f"It needs the Tailscale app, signed in to the same account as this {COMPUTER}.\n\n"
     "Put the page on your home screen, and you don't have to scan again."
 )
-CAREFUL = "Don't share this code. With it, your own devices can use this PC. Turning the switch off makes it worthless."
+CAREFUL = (
+    f"Don't share this code. With it, your own devices can use this {COMPUTER}. "
+    "Turning the switch off makes it worthless."
+)
 
 
 class Code(QWidget):

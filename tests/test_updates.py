@@ -172,7 +172,7 @@ def uv(monkeypatch, tmp_path):
     monkeypatch.setattr(updates.Path, "home", lambda: tmp_path)
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(updates.shutil, "which", lambda _name: None)
-    monkeypatch.setattr(updates.trust_win, "safe_owner", lambda _path, **_options: True)
+    monkeypatch.setattr(updates.trust, "safe_owner", lambda _path, **_options: True)
     program = tmp_path / ".local" / "bin" / "uv.exe"
     program.parent.mkdir(parents=True)
     program.write_bytes(b"")
@@ -184,7 +184,7 @@ def test_uv_is_found_where_it_installs_itself_even_when_path_does_not_know_yet(u
 
 
 def test_a_uv_that_somebody_else_can_replace_is_not_run(uv, monkeypatch):
-    monkeypatch.setattr(updates.trust_win, "safe_owner", lambda path, **_options: path != uv.parent)
+    monkeypatch.setattr(updates.trust, "safe_owner", lambda path, **_options: path != uv.parent)
 
     with pytest.raises(UpdateError, match="another account"):
         FIND_UV()
@@ -196,7 +196,7 @@ def test_a_sandbox_that_can_change_uv_only_counts_where_it_cannot_change_freefal
         in_the_sandbox = path in (uv, uv.parent) or (freefall_too and path == updates.Path(sys.prefix))
         return allow_capabilities or not in_the_sandbox
 
-    monkeypatch.setattr(updates.trust_win, "safe_owner", safe_owner)
+    monkeypatch.setattr(updates.trust, "safe_owner", safe_owner)
 
     if freefall_too:
         assert FIND_UV() == str(uv)

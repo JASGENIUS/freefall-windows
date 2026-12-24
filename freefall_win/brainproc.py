@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import contextlib
 import os
+import signal
 import socket
 import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import protocol
 
@@ -23,6 +25,7 @@ HOST = "127.0.0.1"
 START_TIMEOUT_S = 30.0
 STOP_TIMEOUT_S = 5.0
 POLL_S = 0.15
+LATER = 10  # niceness
 OWNER_TOKEN_ENV = "FREEFALL_OWNER_TOKEN"
 
 # Never passed to a program this app starts: a key in the environment must not
@@ -31,6 +34,8 @@ OWNER_TOKEN_ENV = "FREEFALL_OWNER_TOKEN"
 SECRET_SUFFIXES = ("_KEY", "_KEY_ID", "_TOKEN", "_SECRET", "PASSWORD", "_PASS", "_PAT", "_CREDENTIALS")
 SECRET_NAMES = frozenset({"DATABASE_URL", "MYSQL_PWD"})
 CREATE_NO_WINDOW = 0x0800_0000
+BELOW_NORMAL_PRIORITY = 0x4000
+IS_WINDOWS = sys.platform == "win32"
 
 
 class BrainError(RuntimeError):
@@ -71,6 +76,21 @@ def python_executable() -> str:
         if console.exists():
             return str(console)
     return str(current)
+
+
+def in_background(*, out_of_the_way: bool = False) -> dict[str, Any]:
+    """How to start a program that nobody sees, for subprocess.Popen. `out_of_the_way`: the rest of the computer goes
+    first. Windows opens no window for it. On a Mac it leads a group of its own, which `stop_process` ends as a whole."""
+    if IS_WINDOWS:
+        return {"creationflags": CREATE_NO_WINDOW | (BELOW_NORMAL_PRIORITY if out_of_the_way else 0)}
+    return {"start_new_session": True}
+
+
+def step_back(process: subprocess.Popen) -> None:
+    """On a Mac a program that has started can still be told to let the others go first."""
+    if not IS_WINDOWS:
+        with contextlib.suppress(OSError):
+            os.setpriority(os.PRIO_PROCESS, process.pid, LATER)
 
 
 def free_port() -> int:
@@ -145,7 +165,6 @@ def start(spec: BrainSpec, log_dir: Path, python: str | None = None) -> BrainHan
     log_path = log_dir / "brain.log"
     port = free_port()
     token = protocol.new_owner_token()
-    flags = CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         with log_path.open("w", encoding="utf-8") as log:
             process = subprocess.Popen(
@@ -155,7 +174,7 @@ def start(spec: BrainSpec, log_dir: Path, python: str | None = None) -> BrainHan
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                creationflags=flags,
+                **in_background(),
             )
     except OSError as exc:
         raise BrainError(f"The Freefall brain could not start: {exc.strerror or exc}") from exc
@@ -184,7 +203,7 @@ def stop_process(process: subprocess.Popen) -> None:
     """
     if process.poll() is not None:
         return
-    if sys.platform == "win32":
+    if IS_WINDOWS:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(
                 [_taskkill(), "/PID", str(process.pid), "/T", "/F"],
@@ -194,11 +213,23 @@ def stop_process(process: subprocess.Popen) -> None:
                 check=False,
             )
     if process.poll() is None:
-        process.terminate()
+        _signal(process, "SIGTERM")
     try:
         process.wait(timeout=STOP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        process.kill()
+        _signal(process, "SIGKILL")
+
+
+def _signal(process: subprocess.Popen, name: str) -> None:
+    """End a process, on a Mac with all that it started."""
+    if IS_WINDOWS:
+        process.terminate() if name == "SIGTERM" else process.kill()
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        if os.getpgid(process.pid) == process.pid:  # it leads its own group (in_background), so this is not ours
+            os.killpg(process.pid, getattr(signal, name))
+        else:
+            process.send_signal(getattr(signal, name))
 
 
 def control_file(port: int) -> Path:

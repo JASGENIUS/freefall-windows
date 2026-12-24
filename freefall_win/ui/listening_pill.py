@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QHBoxLayout, QLabel
 
-from .. import win32
+from ..system import desk
 from . import theme
 from .widgets import FloatingPanel
 
@@ -67,8 +67,7 @@ class ListeningPill(FloatingPanel):
         if not self.isVisible():
             self.show()
             self.place(screen_rect)  # a window that was never shown ignores the first move
-            if win32.IS_WINDOWS:
-                win32.set_click_through(int(self.winId()), True)
+            desk.set_click_through(int(self.winId()), True)
 
 
 class Pills:

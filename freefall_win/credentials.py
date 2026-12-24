@@ -1,19 +1,22 @@
-"""Secrets in Windows Credential Manager, for this Windows user on this PC. Nothing here says what is in one."""
+"""Secrets in the system's own safe, for this user on this computer. Nothing here says what is in one.
+
+Windows Credential Manager on a PC, the login keychain on a Mac."""
 
 from __future__ import annotations
 
 import sys
 
 NOT_FOUND = 1168  # ERROR_NOT_FOUND
+IS_MAC = sys.platform == "darwin"
 
 
 class CredentialError(OSError):
-    """Windows would not keep or remove it. The message is Windows' own and never holds the secret."""
+    """The system would not keep or remove it. The message is the system's own and never holds the secret."""
 
 
 def save(target: str, user: str, secret: str, comment: str) -> None:
-    if sys.platform != "win32":
-        raise CredentialError("Only Windows has a Credential Manager.")
+    if IS_MAC:
+        return _save_on_mac(target, user, secret, comment)
     import pywintypes
     import win32cred
 
@@ -33,8 +36,8 @@ def save(target: str, user: str, secret: str, comment: str) -> None:
 
 def remove(target: str) -> None:
     """Harmless when there is none."""
-    if sys.platform != "win32":
-        return
+    if IS_MAC:
+        return _remove_on_mac(target)
     import pywintypes
     import win32cred
 
@@ -46,9 +49,9 @@ def remove(target: str) -> None:
 
 
 def read(target: str) -> str:
-    """Empty when there is none, or when Windows cannot read it: either way there is nothing to use."""
-    if sys.platform != "win32":
-        return ""
+    """Empty when there is none, or when it cannot be read: either way there is nothing to use."""
+    if IS_MAC:
+        return _read_on_mac(target)
     import pywintypes
     import win32cred
 
@@ -57,3 +60,45 @@ def read(target: str) -> str:
     except pywintypes.error:
         return ""
     return blob.decode("utf-16-le", errors="ignore")
+
+
+# ----------------------------------------------------------------- a Mac's keychain
+def _named(target: str) -> dict:
+    import Security
+
+    return {Security.kSecClass: Security.kSecClassGenericPassword, Security.kSecAttrService: target}
+
+
+def _check(status: int) -> None:
+    import Security
+
+    if status not in (Security.errSecSuccess, Security.errSecItemNotFound):
+        raise CredentialError(str(Security.SecCopyErrorMessageString(status, None) or f"error {status}"))
+
+
+def _save_on_mac(target: str, user: str, secret: str, comment: str) -> None:
+    import Security
+
+    _remove_on_mac(target)
+    new = {
+        Security.kSecAttrAccount: user,
+        Security.kSecAttrComment: comment,
+        Security.kSecValueData: secret.encode(),
+        Security.kSecAttrSynchronizable: False,  # stays on this Mac
+    }
+    status, _item = Security.SecItemAdd(_named(target) | new, None)
+    _check(status)
+
+
+def _remove_on_mac(target: str) -> None:
+    import Security
+
+    _check(Security.SecItemDelete(_named(target)))
+
+
+def _read_on_mac(target: str) -> str:
+    import Security
+
+    question = {Security.kSecReturnData: True, Security.kSecMatchLimit: Security.kSecMatchLimitOne}
+    status, found = Security.SecItemCopyMatching(_named(target) | question, None)
+    return bytes(found).decode(errors="ignore") if status == Security.errSecSuccess and found is not None else ""

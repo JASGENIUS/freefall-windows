@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall_win import model_lists, tailnet, updates, win32
+from freefall_win import model_lists, tailnet, updates
 from freefall_win.api_providers import API_PROVIDERS
+from freefall_win.system import desk
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # windows are drawn in memory, never on the desktop
 
@@ -50,7 +51,7 @@ def no_tailscale(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_animations(monkeypatch):
     """A panel is where it belongs at once."""
-    monkeypatch.setattr(win32, "animations_on", lambda: False)
+    monkeypatch.setattr(desk, "animations_on", lambda: False)
 
 
 @pytest.fixture(autouse=True)

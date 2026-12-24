@@ -15,8 +15,10 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from . import settings, update_helper, updates
 from .controller import Controller
+from .system import desk
 from .ui import theme
 from .ui.widgets import app_icon
+from .words import CORNER, PRODUCT
 
 APP_NAME = "Freefall"
 LOCK_STALE_MS = 0  # never treat a live lock as stale
@@ -60,7 +62,7 @@ def keep_crash_reports() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="freefall_win", description="Freefall for Windows")
+    parser = argparse.ArgumentParser(prog="freefall_win", description=PRODUCT)
     parser.add_argument("--ask", default="", metavar="TEXT", help="send this request as soon as Freefall is ready")
     parser.add_argument(update_helper.BY_HELPER, action="store_true", help=argparse.SUPPRESS)
     args, qt_args = parser.parse_known_args()
@@ -69,6 +71,7 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(app_icon())
     theme.dress(app)
+    desk.start_up()
 
     settings.data_dir().mkdir(parents=True, exist_ok=True)
     # Programs are looked up on PATH only, never in whatever folder this was started from.
@@ -80,7 +83,7 @@ def main() -> int:
     lock = QLockFile(str(settings.data_dir() / "freefall.lock"))
     lock.setStaleLockTime(LOCK_STALE_MS)
     if not lock.tryLock(0):
-        QMessageBox.information(None, APP_NAME, "Freefall is already running. Look for its icon near the clock.")
+        QMessageBox.information(None, APP_NAME, f"Freefall is already running. Look for its icon {CORNER}.")
         return 0
     if not QSystemTrayIcon.isSystemTrayAvailable():
         QMessageBox.critical(None, APP_NAME, "Freefall needs the notification area, which is not available.")

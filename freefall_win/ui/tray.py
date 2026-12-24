@@ -7,7 +7,8 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from .. import __version__, protocol, settings
-from .widgets import app_icon
+from ..words import IS_MAC
+from .widgets import app_icon, menu_bar_icon
 
 CHECK_FOR_UPDATES = "Check for updates"
 MODE_NAMES = {protocol.MODE_DRY_RUN: "Watch (plan only)", protocol.MODE_DRIVE: "Act (mouse and keyboard)"}
@@ -35,7 +36,7 @@ class Tray(QSystemTrayIcon):
     auto_update_chosen = Signal(bool)
 
     def __init__(self, display_count: int) -> None:
-        super().__init__(app_icon())
+        super().__init__(menu_bar_icon() if IS_MAC else app_icon())
         self.menu = QMenu()
         self.ask_action = self.menu.addAction("Ask Freefall")
         self.ask_action.triggered.connect(self.ask_requested)
@@ -98,5 +99,5 @@ class Tray(QSystemTrayIcon):
         self.update_action.setText(f"Update to {version}" if version else CHECK_FOR_UPDATES)
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger and not IS_MAC:  # there a click opens the menu
             self.ask_requested.emit()

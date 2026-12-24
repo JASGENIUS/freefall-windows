@@ -25,6 +25,7 @@ from pathlib import Path
 
 from .brainproc import HOST
 from .voice import BYTES_PER_SAMPLE, MAX_TALK_S, RATE_HZ
+from .words import COMPUTER
 
 log = logging.getLogger("freefall_win")
 
@@ -57,7 +58,7 @@ THROW_AWAY_S = 2.0  # for the rest of a call that is refused
 CALL_TIMEOUT_S = 30.0  # for a phone that stops in the middle of a sentence
 WATCH_S = 20.0  # how long a phone waits for news before it asks again
 WRONG_KEYS, SOUNDS = (20, 60.0), (40, 60.0)  # this many in so many seconds
-OTHER_ACCOUNT = "This phone is signed in to another Tailscale account than the PC."
+OTHER_ACCOUNT = f"This phone is signed in to another Tailscale account than the {COMPUTER}."
 
 
 class Board:
@@ -117,6 +118,12 @@ class Gate:
     def knows(self, header: str) -> bool:
         given = header.removeprefix("Bearer ").encode("utf-8", errors="replace")
         return bool(self.key) and hmac.compare_digest(given, self.key.encode())
+
+
+def page_file(name: str) -> bytes:
+    """A file of the page. What it calls the computer is written "PC"."""
+    content = (PAGE / name).read_bytes()
+    return content.replace(b"your PC", f"your {COMPUTER}".encode()) if name.endswith((".html", ".js")) else content
 
 
 def missing_files() -> list[str]:
@@ -189,7 +196,7 @@ class Call(BaseHTTPRequestHandler):
             return
         if path in FILES:
             name, kind = FILES[path]
-            self._send(HTTPStatus.OK, (PAGE / name).read_bytes(), kind)
+            self._send(HTTPStatus.OK, page_file(name), kind)
         elif path == "/card":
             if self._knows_the_key():
                 number = query.removeprefix("after=")

@@ -29,11 +29,12 @@ from freefall.types import DisplayGeometry, Frame
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from . import CLIENT_NAME, events, pause, pointer_loan, protocol, win32
+from . import CLIENT_NAME, events, pause, pointer_loan, protocol
 from .desktop_picture import make_backend
 from .events import EventSink, UiEvent
 from .pointer_loan import BORROWING_VERBS, PointerLoan
 from .screen import LONG_WAIT_MS, PlannerCall, ScreenWatch, Step, wait_for_screen
+from .system import desk
 from .user_watch import UserWatch
 
 CAPTURE_FPS = 4.0
@@ -527,7 +528,7 @@ class Session:
         self._before = None if parsed.verb == "wait" else Step(parsed.verb, self.clock.now())
         if self._can_end_early(parsed):
             return None if await self._wait_for_screen(parsed.args["ms"], before) else "stopped"
-        if parsed.verb == "type" and win32.typing_picks_an_icon():
+        if parsed.verb == "type" and desk.typing_picks_an_icon():
             return NO_TEXT_FIELD
         if parsed.verb in BORROWING_VERBS:
             self._loan.take()
@@ -577,7 +578,7 @@ class Session:
             self._loop.call_soon_threadsafe(self._stop_input, "escape", "Stopped: Esc twice.")
 
     def _user_input_from_hook(self, kind: str, _keycode: int | None, _at: float) -> None:
-        if kind not in TAKEOVER_KINDS or self.cfg.mode != protocol.MODE_DRIVE or win32.meant_for_us(kind):
+        if kind not in TAKEOVER_KINDS or self.cfg.mode != protocol.MODE_DRIVE or desk.meant_for_us(kind):
             return
         self._pause.used()
         if self._loop is not None:
@@ -626,7 +627,7 @@ class Session:
             self._pause_began.clear()
             while self._pause.on and not self._halted:
                 # A line that was cut short has to be out of the way: it would read the new kill switch and carry on.
-                if self._pause.quiet() and not self._posting and not win32.holds_input():
+                if self._pause.quiet() and not self._posting and not desk.holds_input():
                     self._pause.end()
                     self._fresh_killswitch()
                     self._emit(events.RESUMED)

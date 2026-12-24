@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from . import win32
+from .system import desk
 
 Point = tuple[int, int]
 
@@ -31,8 +31,8 @@ def _apart(a: Point, b: Point) -> bool:
 class PointerLoan:
     def __init__(
         self,
-        where: Callable[[], Point | None] = win32.cursor_pos,
-        put: Callable[[int, int], None] = win32.set_cursor_pos,
+        where: Callable[[], Point | None] = desk.cursor_pos,
+        put: Callable[[int, int], None] = desk.set_cursor_pos,
     ) -> None:
         self._where, self._put = where, put
         self._home: Point | None = None  # where the user had the pointer when Freefall took it

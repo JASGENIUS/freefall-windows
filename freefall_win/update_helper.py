@@ -14,7 +14,6 @@ import contextlib
 import ctypes
 import json
 import logging
-import msvcrt
 import os
 import shutil
 import stat
@@ -47,7 +46,16 @@ MOVE_LIMIT_S = 20.0  # a virus scanner can hold on to a new file for a moment
 POLL_S = 0.25
 LOG_BYTES = 512_000
 
-CREATE_NO_WINDOW = 0x0800_0000
+IS_MAC = sys.platform == "darwin"
+if IS_MAC:
+    import fcntl
+    import select
+    import signal
+else:
+    import msvcrt
+
+# How a program is started that nobody sees. On a Mac it leads a group of its own, to be ended as a whole.
+HIDDEN: dict = {"start_new_session": True} if IS_MAC else {"creationflags": 0x0800_0000}  # CREATE_NO_WINDOW
 SYNCHRONIZE, PROCESS_TERMINATE, WAIT_OBJECT_0 = 0x0010_0000, 0x0001, 0
 RUN_ONCE = r"Software\Microsoft\Windows\CurrentVersion\RunOnce"
 RUN_ONCE_NAME = "FreefallUpdate"
@@ -62,7 +70,7 @@ class Job:
 
     pid: int  # the app that is about to close
     version: str  # the one to go to
-    program: str  # freefall-win.exe
+    program: str  # freefall-win.exe, or the app on a Mac
     log: str
     folder: str = ""  # uv's environment for Freefall
     before: str = ""  # where the old one waits meanwhile. On the same drive, so moving it is one step
@@ -121,12 +129,19 @@ def move(source: Path, target: Path) -> None:
             time.sleep(POLL_S)
 
 
+def python_in(environment: Path) -> Path:
+    return environment / "bin" / "python" if IS_MAC else environment / "Scripts" / "python.exe"
+
+
 def hold(path: Path) -> BinaryIO | None:
-    """Take a lock file, or None when another program has it. Windows lets go of it when this program ends."""
+    """Take a lock file, or None when another program has it. The system lets go of it when this program ends."""
     held = path.open("a+b")
     held.seek(0)
     try:
-        msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+        if IS_MAC:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
         held.close()
         return None
@@ -134,15 +149,38 @@ def hold(path: Path) -> BinaryIO | None:
 
 
 def stop_tree(pid: int) -> None:
+    """End a program that was started hidden, with all that it started."""
+    if IS_MAC:
+        with contextlib.suppress(OSError):
+            os.killpg(pid, signal.SIGKILL)
+        return
     taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(
             [str(taskkill), "/PID", str(pid), "/T", "/F"],
             capture_output=True,
             timeout=10,
-            creationflags=CREATE_NO_WINDOW,
             check=False,
+            **HIDDEN,
         )
+
+
+class MacApp:
+    """The Freefall that is about to close, on a Mac. macOS tells when it ends, so its number cannot be mistaken."""
+
+    def __init__(self, pid: int) -> None:
+        self._pid, self._events = pid, select.kqueue()
+        gone = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)
+        self._events.control([gone], 0, 0)  # an OSError when there is no such program
+
+    def wait(self) -> None:
+        """Until it is gone. One that hangs while closing has no windows left, and is ended."""
+        if not self._events.control(None, 1, END_LIMIT_S):
+            log.info("the old Freefall did not close by itself and is ended")
+            with contextlib.suppress(OSError):
+                os.kill(self._pid, signal.SIGKILL)
+            self._events.control(None, 1, END_LIMIT_S)
+        self._events.close()
 
 
 class App:
@@ -217,12 +255,13 @@ class Helper:
         (self.here / RUNNING).unlink(missing_ok=True)
         process = self._start(BY_HELPER)
         if not self._came_up(process):
-            stop_tree(process.pid)
+            self._end(process)
             return False
         log.info("version %s runs", self.job.version)
+        gone = self._set_aside(self.before)  # first: on a Mac its place is what says that an update broke off
         self._let_go()
         self._forget_recovery()
-        self._drop(self.before)
+        remove(gone)
         return True
 
     # ------------------------------------------------------------- the new one
@@ -233,27 +272,44 @@ class Helper:
         there = self._installed_version()
         if there != self.job.version:
             raise RuntimeError(f"wanted version {self.job.version}, got {there[:40]!r}")
-        if not Path(self.job.program).is_file():
+        if not Path(self.job.program).exists():
             raise RuntimeError("the program is not there")
 
     def _installed_version(self) -> str:
-        python = str(self.folder / "Scripts" / "python.exe")
+        python = str(python_in(self.folder))
         answer = subprocess.run(
             [python, "-I", "-c", "import freefall_win as f; print(f.__version__)"],
             capture_output=True,
             text=True,
             timeout=CHECK_LIMIT_S,
-            creationflags=CREATE_NO_WINDOW,
             check=True,
+            **HIDDEN,
         )
         return answer.stdout.strip()
 
     def _start(self, *options: str) -> subprocess.Popen:
         log.info("starting Freefall")
         nothing = subprocess.DEVNULL
+        command = [self.job.program, *options]
+        if IS_MAC and self.job.program.endswith(".app"):
+            # Opened by macOS and not by this program, or its permissions would not count. -W: `open` stays for as long
+            # as the app does.
+            command = ["/usr/bin/open", "-n", "-W", "-a", self.job.program, "--args", *options]
         return subprocess.Popen(
-            [self.job.program, *options], cwd=Path.home(), stdin=nothing, stdout=nothing, stderr=nothing
+            command, cwd=Path.home(), stdin=nothing, stdout=nothing, stderr=nothing, start_new_session=IS_MAC
         )
+
+    def _end(self, process: subprocess.Popen) -> None:
+        """End a Freefall that did not come up."""
+        stop_tree(process.pid)
+        if not IS_MAC or not self.job.program.endswith(".app"):
+            return
+        inside = f"{self.job.program}/Contents/MacOS/"  # what `open` opened is not ours, so it is looked up
+        listed = subprocess.run(["/bin/ps", "-axo", "pid=,comm="], capture_output=True, text=True, check=False).stdout
+        for pid, _, program in (line.strip().partition(" ") for line in listed.splitlines()):
+            if program.strip().startswith(inside) and pid.isdigit():
+                with contextlib.suppress(OSError):
+                    os.kill(int(pid), signal.SIGKILL)
 
     def _came_up(self, process: subprocess.Popen) -> bool:
         deadline = time.monotonic() + START_LIMIT_S
@@ -311,15 +367,19 @@ class Helper:
             if Path(command).is_file():
                 shutil.copy2(command, kept)
 
-    def _drop(self, folder: Path) -> None:
-        """Delete an environment nobody needs. Out of uv's folder first: files it shares with a Freefall that runs
-        cannot be deleted, and uv would warn about what is left. The next update clears that away."""
+    def _set_aside(self, folder: Path) -> Path:
+        """Move an environment nobody needs out of uv's folder. Returns where it is now."""
         gone = self.here / f"{OLD}{folder.name.lstrip('.')}"
         try:
             folder.rename(gone)
         except OSError:  # not there, on another drive, or held on to
-            gone = folder
-        remove(gone)
+            return folder
+        return gone
+
+    def _drop(self, folder: Path) -> None:
+        """Delete an environment nobody needs. Out of uv's folder first: files it shares with a Freefall that runs
+        cannot be deleted, and uv would warn about what is left. The next update clears that away."""
+        remove(self._set_aside(folder))
 
     def _clear_leftovers(self) -> None:
         """What was fetched and tried, and what earlier updates could not delete."""
@@ -341,7 +401,10 @@ class Helper:
             log.exception("how it went could not be written down")
 
     def _recover_at_logon(self) -> None:
-        """Have Windows run this once at the next sign-in, in case the PC goes off before the update is through."""
+        """Have Windows run this once at the next sign-in, in case the PC goes off before the update is through. On a
+        Mac the launcher looks after that (launcher/launcher.c), at the next time Freefall is opened."""
+        if IS_MAC:
+            return
         import winreg
 
         python = Path(sys.executable).with_name("pythonw.exe")
@@ -354,6 +417,8 @@ class Helper:
             winreg.SetValueEx(key, RUN_ONCE_NAME, 0, winreg.REG_SZ, command)
 
     def _forget_recovery(self) -> None:
+        if IS_MAC:
+            return
         import winreg
 
         with (
@@ -373,7 +438,7 @@ def run_to_the_end(command: tuple[str, ...], env: dict[str, str], cwd: Path, log
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.STDOUT,
-            creationflags=CREATE_NO_WINDOW,
+            **HIDDEN,
         )
         try:
             code = process.wait(limit_s)
@@ -405,7 +470,7 @@ def main(argv: list[str]) -> int:
     if argv == [RECOVER]:
         helper.recover()
         return 0
-    app = App(job.pid)
+    app = MacApp(job.pid) if IS_MAC else App(job.pid)
     print(READY, flush=True)  # nothing is printed after this: the app that reads it is about to close
     if sys.stdin.readline().strip() != GO:  # the app thought better of it, was quit by the user, or is gone
         return 0

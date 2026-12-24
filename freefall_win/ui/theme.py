@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
+
+from ..words import IS_MAC
 
 
 class Shade(NamedTuple):
@@ -78,8 +80,11 @@ def shade() -> Shade:
 
 
 def _font(families: list[str], pixels: float, weight: QFont.Weight) -> QFont:
-    font = QFont()
-    font.setFamilies(families)
+    if IS_MAC:  # the system's own font, which no program may ask for by name
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
+    else:
+        font = QFont()
+        font.setFamilies(families)
     font.setPixelSize(round(pixels))
     font.setWeight(weight)
     return font

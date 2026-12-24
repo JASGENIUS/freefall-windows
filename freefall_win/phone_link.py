@@ -18,10 +18,11 @@ from dataclasses import dataclass, field
 
 from . import credentials, tailnet
 from .phone_server import Board, Gate, PhoneServer
+from .words import PRODUCT
 
 log = logging.getLogger("freefall_win")
 
-KEY_NAME = "Freefall for Windows: phone"
+KEY_NAME = f"{PRODUCT}: phone"
 KEY = re.compile(r"[A-Za-z0-9_-]{43}")
 RETRY_S = 15.0
 KNOCK_TIMEOUT_S = 30.0  # the first time, Tailscale has to fetch a certificate
@@ -48,7 +49,7 @@ def key() -> str:
 def _make_key() -> str:
     made = secrets.token_urlsafe(32)
     try:
-        credentials.save(KEY_NAME, "phone", made, "What a phone shows to use Freefall for Windows")
+        credentials.save(KEY_NAME, "phone", made, f"What a phone shows to use {PRODUCT}")
     except credentials.CredentialError as exc:
         log.warning("phone: the key could not be kept (%s): the code has to be scanned again after a restart", exc)
     return made

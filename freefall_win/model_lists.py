@@ -16,6 +16,7 @@ from typing import Any
 
 from . import api_keys
 from .api_providers import API_PROVIDERS, is_model_name
+from .words import COMPUTER
 
 log = logging.getLogger("freefall_win")
 
@@ -140,7 +141,7 @@ def fetch(service: str) -> tuple[Model, ...]:
     Takes as long as the service does: not for the thread that draws the windows."""
     source, title = SOURCES[service], API_PROVIDERS[service].title
     if _is_elsewhere(service):
-        raise ListProblem(f"{title} has another address on this PC. Type the name of the model you want.")
+        raise ListProblem(f"{title} has another address on this {COMPUTER}. Type the name of the model you want.")
     # Not compressed: a small answer that unpacks to gigabytes would be past MAX_BYTES before it can be stopped.
     headers = {
         "accept": "application/json",

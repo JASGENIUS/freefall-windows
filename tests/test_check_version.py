@@ -5,6 +5,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.markers import Marker
 
 from freefall_win import updates
 
@@ -44,7 +45,12 @@ def test_the_script_and_the_app_read_the_same_version():
     assert CHECK["VERSION_LINE"].search(text)[1] == updates.version_on_disk(root / "freefall_win")
 
 
-def test_everything_an_install_brings_in_is_pinned():
+def is_for(system: str, marker: str) -> bool:
+    return not marker or Marker(marker).evaluate({"sys_platform": system, "platform_machine": "arm64"})
+
+
+@pytest.mark.parametrize("system", ["win32", "darwin"])
+def test_everything_an_install_brings_in_is_pinned(system):
     """uv.lock is only used here and on GitHub. A copy that updates itself goes by pyproject.toml alone."""
     root = Path(__file__).parent.parent
     lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
@@ -56,9 +62,10 @@ def test_everything_an_install_brings_in_is_pinned():
         needed.add(wanted["name"])
         extras = [package["optional-dependencies"][extra] for extra in wanted.get("extra", [])]
         for part in [package.get("dependencies", []), *extras]:
-            todo += [d for d in part if d["name"] not in needed and "darwin" not in d.get("marker", "")]
+            todo += [d for d in part if d["name"] not in needed and is_for(system, d.get("marker", ""))]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    pinned = {line.lower() for line in project["project"]["dependencies"] if "==" in line}
+    lines = [line.lower().partition(";") for line in project["project"]["dependencies"] if "==" in line]
+    pinned = {what for what, _, marker in lines if is_for(system, marker.strip())}
 
     by_address = {"freefall-win", "freefall"}  # this one, and upstream at one commit
     assert pinned == {f"{name}=={packages[name]['version']}" for name in needed - by_address}

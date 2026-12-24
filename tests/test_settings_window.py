@@ -22,7 +22,7 @@ MANY = tuple(Model(f"maker/model-{n}", f"Maker: Model {n}") for n in range(300))
 
 @pytest.fixture
 def window(qapp, monkeypatch):
-    monkeypatch.setattr(settings_window.win32, "take_foreground", lambda _hwnd: True)
+    monkeypatch.setattr(settings_window.desk, "take_foreground", lambda _hwnd: True)
     window = SettingsWindow(2)
     yield window
     window.hide()

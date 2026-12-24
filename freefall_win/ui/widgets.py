@@ -6,7 +6,7 @@ from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTim
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
-from .. import win32
+from ..system import desk
 from . import theme
 from .parachute import Silk, draw_parachute
 
@@ -109,6 +109,7 @@ class FloatingPanel(QWidget):
             flags |= Qt.WindowType.WindowDoesNotAcceptFocus
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)  # also while another program is in front
         if not takes_focus:
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         if width is not None:  # None: as wide as what is in it
@@ -156,9 +157,9 @@ class FloatingPanel(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if not self._capture_hidden and win32.IS_WINDOWS:
-            self._capture_hidden = win32.hide_from_capture(int(self.winId()))
-        if win32.animations_on():
+        if not self._capture_hidden:
+            self._capture_hidden = desk.hide_from_capture(int(self.winId()))
+        if desk.animations_on():
             self._hang(0.0)
             self._drop.start()
 
@@ -192,6 +193,8 @@ class FloatingPanel(QWidget):
 
 
 ICON_SILK = Silk("#FFFFFF", "#8E8E8E", "#FFFFFF")
+MASK_SILK = Silk("#FF000000", "#73000000", "#FF000000")  # with how much of each is there
+MENU_BAR_ICON = 18  # points
 
 
 def canopy_picture(size: int) -> QPixmap:
@@ -208,8 +211,25 @@ def canopy_picture(size: int) -> QPixmap:
     return pixmap
 
 
+def menu_bar_icon() -> QIcon:
+    """The parachute alone, in one colour: macOS makes it black or white to go with the menu bar."""
+    icon = QIcon()
+    for scale in (1, 2):
+        side = MENU_BAR_ICON * scale
+        pixmap = QPixmap(QSize(side, side))
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_parachute(painter, QPointF(side / 2, 0.94 * side), 0.88 * side, MASK_SILK, halo=False)
+        painter.end()
+        pixmap.setDevicePixelRatio(scale)
+        icon.addPixmap(pixmap)
+    icon.setIsMask(True)
+    return icon
+
+
 def app_icon() -> QIcon:
-    """The canopy, drawn for each size Windows asks for instead of shrunk to it."""
+    """The canopy, drawn for each size the system asks for instead of shrunk to it."""
     icon = QIcon()
     for size in ICON_SIZES:
         icon.addPixmap(canopy_picture(size))

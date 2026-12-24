@@ -21,6 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import gpu_speech, name_hint, protocol
+from .system import desk
 
 log = logging.getLogger("freefall_win")
 
@@ -69,7 +70,6 @@ GOODBYE_COMPANY = frozenset({"please", "now", "just", "then", "well", "alright",
 # The speech model is told the language. Left to guess, it now and then hears a
 # short English sentence as another language, and guessing costs time on every sentence.
 SPEECH_LANGUAGE = "en"
-SPEECH_THREADS = 8  # measured on a 20-thread laptop: 8 is about a fifth faster than upstream's 4, and more is slower
 STALLED_S = 3.0  # an open microphone that has delivered nothing for this long has stopped working
 # What a speech model writes for a cough, a door or a hum when it has to write something.
 PHANTOMS = frozenset(
@@ -480,7 +480,7 @@ def _tune(model: str) -> None:
     Upstream lets its Whisper models guess the language and runs them on four
     threads. Both are settings of the library, changed here in its tables."""
     local_speech = _speech()
-    local_speech.THREADS = max(local_speech.THREADS, SPEECH_THREADS)
+    local_speech.THREADS = desk.speech_threads()
     spec = local_speech.MODELS.get(model)
     if spec is not None and spec.kind == "whisper" and not spec.languages:
         local_speech.MODELS[model] = dataclasses.replace(spec, languages=(SPEECH_LANGUAGE,))

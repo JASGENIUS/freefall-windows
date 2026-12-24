@@ -15,9 +15,9 @@ from freefall_win.ui.parachute import REACH, SILKS, draw_pointer
 @pytest.fixture
 def cursor(qapp, monkeypatch):
     placed, flags = [], []
-    monkeypatch.setattr(cursor_module.win32, "move_window", lambda _hwnd, x, y: placed.append((x, y)))
-    monkeypatch.setattr(cursor_module.win32, "set_click_through", lambda _hwnd, on: flags.append(("through", on)))
-    monkeypatch.setattr(cursor_module.win32, "hide_from_capture", lambda _hwnd: flags.append("hidden") or True)
+    monkeypatch.setattr(cursor_module.desk, "move_window", lambda _hwnd, x, y: placed.append((x, y)))
+    monkeypatch.setattr(cursor_module.desk, "set_click_through", lambda _hwnd, on: flags.append(("through", on)))
+    monkeypatch.setattr(cursor_module.desk, "hide_from_capture", lambda _hwnd: flags.append("hidden") or True)
     widget = AgentCursor()
     yield widget, placed, flags
     widget.hide()
@@ -113,7 +113,7 @@ def test_another_shape_keeps_pointing_at_the_same_spot(cursor):
 @pytest.mark.parametrize("target, swings", [((900, 100), 1), ((-700, 100), -1), ((100, 900), -1), ((100, -700), 1)])
 def test_the_canopy_swings_behind_the_tip_and_then_hangs_still(cursor, monkeypatch, target, swings):
     widget, _, _ = cursor
-    monkeypatch.setattr(cursor_module.win32, "animations_on", lambda: True)
+    monkeypatch.setattr(cursor_module.desk, "animations_on", lambda: True)
     widget.point_at(100, 100)
     before = widget.angle
 

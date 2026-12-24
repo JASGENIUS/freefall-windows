@@ -1034,7 +1034,7 @@ def test_nothing_is_typed_while_the_desktop_has_the_keyboard(monkeypatch, line, 
     """Typing there picks an icon by its first letters and Enter opens it: a search once started a game."""
 
     async def script(brain, ws):
-        monkeypatch.setattr(session_module.win32, "typing_picks_an_icon", lambda: True)
+        monkeypatch.setattr(session_module.desk, "typing_picks_an_icon", lambda: True)
         frame = FakeCapturer.made[0].emit()
         await ws.send(
             brain_says("computer.commands", cmds=[{"cmd_id": "c1", "line": line, "seq": frame.seq, "mode": "drive"}])

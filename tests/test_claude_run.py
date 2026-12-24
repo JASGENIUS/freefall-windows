@@ -245,14 +245,14 @@ def test_a_claude_in_the_current_folder_is_not_used(tmp_path, monkeypatch):
 
 def test_claude_problem_follows_the_trust_check(monkeypatch, tmp_path):
     program = tmp_path / "claude.exe"
-    monkeypatch.setattr(claude_engine.trust_win, "available", lambda: True)
+    monkeypatch.setattr(claude_engine.trust, "available", lambda: True)
     gone = claude_engine.claude_problem(str(program))
     program.write_bytes(b"MZ")
-    monkeypatch.setattr(claude_engine.trust_win, "safe_owner", lambda place: place != tmp_path)
+    monkeypatch.setattr(claude_engine.trust, "safe_owner", lambda place: place != tmp_path)
     refused = claude_engine.claude_problem(str(program))
-    monkeypatch.setattr(claude_engine.trust_win, "safe_owner", lambda _place: True)
+    monkeypatch.setattr(claude_engine.trust, "safe_owner", lambda _place: True)
     accepted = claude_engine.claude_problem(str(program))
-    monkeypatch.setattr(claude_engine.trust_win, "available", lambda: False)
+    monkeypatch.setattr(claude_engine.trust, "available", lambda: False)
 
     assert "could not be read" in gone and "will not run it" in refused and accepted is None
     assert "could not check" in claude_engine.claude_problem(str(program))  # no way to tell: not run
@@ -260,8 +260,8 @@ def test_claude_problem_follows_the_trust_check(monkeypatch, tmp_path):
 
 def test_claude_code_behind_a_link_is_judged_by_where_the_link_leads(monkeypatch, tmp_path):
     shared = tmp_path / "shared"
-    monkeypatch.setattr(claude_engine.trust_win, "available", lambda: True)
-    monkeypatch.setattr(claude_engine.trust_win, "safe_owner", lambda place: place != shared)
+    monkeypatch.setattr(claude_engine.trust, "available", lambda: True)
+    monkeypatch.setattr(claude_engine.trust, "safe_owner", lambda place: place != shared)
     monkeypatch.setattr(claude_engine.Path, "resolve", lambda _self, strict=False: shared / "claude.exe")
 
     assert "will not run it" in claude_engine.claude_problem(str(tmp_path / "bin" / "claude.exe"))

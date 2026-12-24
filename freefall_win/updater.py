@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from . import __version__, updates
 from .update_helper import UPDATED
 from .updates import UpdateError
+from .words import COMPUTER, MENU
 
 log = logging.getLogger("freefall_win")
 
@@ -97,7 +98,7 @@ class Updater(QObject):
         else:
             self.said.emit(
                 LABEL,
-                f"Version {version} did not work on this PC, so version {__version__} is back. "
+                f"Version {version} did not work on this {COMPUTER}, so version {__version__} is back. "
                 "What went wrong is in update.log.",
                 "error",
             )
@@ -151,7 +152,7 @@ class Updater(QObject):
             self._begin(version)
         else:  # the user wants to choose the moment, or it did not work here before
             self._offered(version)
-            self._report(f'Version {version} is out. Pick "Update to {version}" in the tray menu to install it.')
+            self._report(f'Version {version} is out. Pick "Update to {version}" in the {MENU} to install it.')
 
     def _offered(self, version: str) -> None:
         self._offer = version

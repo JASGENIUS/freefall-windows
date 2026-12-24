@@ -166,6 +166,7 @@ class World:
         self.saved, self.restarts, self.asked, self.answers = [], [], [], []
         self.key_down, self.now, self.hotkey_free = False, 100.0, True
         self.stopped_brains, self.quits, self.heard = [], 0, None
+        self.not_allowed = ""  # why the system would not let a request run
 
 
 @pytest.fixture
@@ -176,18 +177,19 @@ def world(qapp, tmp_path, monkeypatch):
     HandTimer.due = []
     monkeypatch.setattr(speech_control, "QTimer", HandTimer)
     monkeypatch.setattr(controller_module, "pointer_home", lambda _display: (640, 480))
-    monkeypatch.setattr(controller_module.win32, "move_window", lambda _hwnd, x, y: world.pointed.append((x, y)))
+    monkeypatch.setattr(controller_module.desk, "move_window", lambda _hwnd, x, y: world.pointed.append((x, y)))
     monkeypatch.setattr(controller_module, "ClaudeHost", FakeHost)
     monkeypatch.setattr(controller_module, "Updater", FakeUpdater)
-    win32 = controller_module.win32
-    monkeypatch.setattr(win32, "set_click_through", lambda _hwnd, _on: None)
-    monkeypatch.setattr(win32, "hide_from_capture", lambda _hwnd: None)
-    monkeypatch.setattr(win32, "foreground_window", lambda: 0)
-    monkeypatch.setattr(win32, "restore_foreground", lambda _hwnd: None)
-    monkeypatch.setattr(win32, "take_foreground", lambda _hwnd: True)
-    monkeypatch.setattr(win32, "register_hotkey", lambda *_a: world.hotkey_free)
-    monkeypatch.setattr(win32, "unregister_hotkey", lambda _id: None)
-    monkeypatch.setattr(win32, "key_is_down", lambda _vk: world.key_down)
+    desk = controller_module.desk
+    monkeypatch.setattr(desk, "not_allowed", lambda _acting: world.not_allowed)
+    monkeypatch.setattr(desk, "set_click_through", lambda _hwnd, _on: None)
+    monkeypatch.setattr(desk, "hide_from_capture", lambda _hwnd: None)
+    monkeypatch.setattr(desk, "foreground_window", lambda: 0)
+    monkeypatch.setattr(desk, "restore_foreground", lambda _hwnd: None)
+    monkeypatch.setattr(desk, "take_foreground", lambda _hwnd: True)
+    monkeypatch.setattr(desk, "register_hotkey", lambda *_a: world.hotkey_free)
+    monkeypatch.setattr(desk, "unregister_hotkey", lambda _id: None)
+    monkeypatch.setattr(desk, "key_is_down", lambda _vk: world.key_down)
     monkeypatch.setattr(speech_control.time, "monotonic", lambda: world.now)
     monkeypatch.setattr(controller_module.settings, "save", world.saved.append)
     monkeypatch.setattr(controller_module.settings, "data_dir", lambda: tmp_path)
@@ -1579,12 +1581,11 @@ def two_screens(monkeypatch, mouse_on):
 def test_the_bar_opens_on_the_screen_with_the_window_you_are_typing_in_not_where_the_mouse_rests(world, monkeypatch):
     ctl = make(world, monkeypatch, ACCEPTED.with_(display=settings.DISPLAY_ALL))
     main, side = two_screens(monkeypatch, mouse_on=FakeScreen(-1920, 136))
-    monkeypatch.setattr(controller_module.win32, "IS_WINDOWS", True)
-    monkeypatch.setattr(controller_module.win32, "foreground_window", lambda: 77)
-    monkeypatch.setattr(controller_module.win32, "window_centre", lambda hwnd: (900, 500) if hwnd == 77 else None)
+    monkeypatch.setattr(controller_module.desk, "foreground_window", lambda: 77)
+    monkeypatch.setattr(controller_module.desk, "window_centre", lambda hwnd: (900, 500) if hwnd == 77 else None)
 
     with_a_window = ctl._screen_rect()
-    monkeypatch.setattr(controller_module.win32, "foreground_window", lambda: 0)  # nothing in front: go by the mouse
+    monkeypatch.setattr(controller_module.desk, "foreground_window", lambda: 0)  # nothing in front: go by the mouse
     without = ctl._screen_rect()
 
     assert with_a_window == main.rect and without == side.rect

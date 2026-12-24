@@ -21,7 +21,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .brainproc import CREATE_NO_WINDOW, HOST, stop_process, without_secrets
+from . import leash
+from .brainproc import HOST, in_background, python_executable, stop_process, without_secrets
+from .system import trust
+from .words import COMPUTER, IS_MAC, SYSTEM
 
 log = logging.getLogger("freefall_win")
 
@@ -35,8 +38,13 @@ DNS_PAGE = "https://login.tailscale.com/admin/dns"
 CONSENT = re.compile(r"https://login\.tailscale\.com/[A-Za-z0-9/?=&._-]{1,200}")
 NAME = re.compile(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,8}")
 
-MISSING = "Tailscale is not on this PC. Install it here and on your phone, and sign in to the same account on both."
-SWITCHED_OFF = "Tailscale is off or signed out on this PC. Open it from the icons next to the clock and connect."
+MISSING = (
+    f"Tailscale is not on this {COMPUTER}. Install it here and on your phone, and sign in to the same account on both."
+)
+SWITCHED_OFF = (
+    f"Tailscale is off or signed out on this {COMPUTER}. Open it from the icons "
+    f"{'at the top of the screen' if IS_MAC else 'next to the clock'} and connect."
+)
 NO_HTTPS = "Your Tailscale network has no HTTPS yet. Turn on MagicDNS and HTTPS Certificates on its DNS page."
 NOT_ALLOWED = "Tailscale asks you to allow this once. Open the page, allow it, and come back."
 
@@ -57,8 +65,31 @@ class Me:
     account: str
 
 
+# Its app from the App Store or the website, and the command line version that Homebrew installs.
+MAC_PROGRAMS = (
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    "/opt/homebrew/bin/tailscale",
+    "/usr/local/bin/tailscale",
+)
+
+
+def _mac_program() -> Path:
+    """Tailscale's own program, when nobody but this user or an administrator can change it."""
+    for place in map(Path, MAC_PROGRAMS):
+        if place.is_file() and all(trust.safe_owner(part) for part in (place.resolve(), place.resolve().parent)):
+            return place
+    raise TailnetProblem(MISSING, DOWNLOAD)
+
+
+def _environment() -> dict[str, str]:
+    """On a Mac the app and the command line program are one. This says which is meant."""
+    return without_secrets(dict(os.environ)) | ({"TAILSCALE_BE_CLI": "1"} if IS_MAC else {})
+
+
 def program() -> Path:
     """Tailscale's own program, only from the folder that takes an administrator to write to."""
+    if IS_MAC:
+        return _mac_program()
     folder = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files"
     found = Path(folder) / "Tailscale" / "tailscale.exe"
     if sys.platform != "win32" or not found.is_file():
@@ -74,9 +105,9 @@ def _ask(*words: str) -> dict:
             capture_output=True,
             timeout=ASK_TIMEOUT_S,
             stdin=subprocess.DEVNULL,
-            env=without_secrets(dict(os.environ)),
-            creationflags=CREATE_NO_WINDOW,
+            env=_environment(),
             check=False,
+            **in_background(),
         )
         answer = json.loads(done.stdout or b"{}")
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -125,7 +156,7 @@ def pick_port(last: int, served: Iterable[int] | None = None) -> int:
     for port in dict.fromkeys((*((last,) if last in PORTS else ()), *PORTS)):
         if port not in taken and _is_free(port):
             return port
-    raise TailnetProblem("Every address Freefall could use on this PC is taken by another program.")
+    raise TailnetProblem(f"Every address Freefall could use on this {COMPUTER} is taken by another program.")
 
 
 class Share:
@@ -136,15 +167,15 @@ class Share:
         self._lines: list[str] = []
         try:
             self._process = subprocess.Popen(
-                [str(program()), "serve", f"--https={port}", f"http://{HOST}:{local_port}"],
-                stdin=subprocess.DEVNULL,
+                [*_on_a_leash(), str(program()), "serve", f"--https={port}", f"http://{HOST}:{local_port}"],
+                stdin=subprocess.PIPE if IS_MAC else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                env=without_secrets(dict(os.environ)),
-                creationflags=CREATE_NO_WINDOW,
+                env=_environment(),
+                **in_background(),
             )
         except OSError as exc:
             raise TailnetProblem(f"Tailscale could not be started: {exc.strerror or exc}") from exc
@@ -184,6 +215,11 @@ class Share:
         self._leash = None
 
 
+def _on_a_leash() -> list[str]:
+    """What stands before the command on a Mac (leash.py). Windows ties the two together afterwards."""
+    return [python_executable(), "-I", str(Path(leash.__file__))] if IS_MAC else []
+
+
 def _leash(process: subprocess.Popen) -> object | None:
     """Ties the process to this one: Windows ends it when Freefall is gone, also after a crash. Without that, Tailscale
     would go on passing the phone's calls to a port that any other program could have by then."""
@@ -199,5 +235,5 @@ def _leash(process: subprocess.Popen) -> object | None:
         win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
         win32job.AssignProcessToJobObject(job, int(process._handle))
     except pywintypes.error as exc:
-        raise TailnetProblem(f"Windows would not tie Tailscale to Freefall (error {exc.winerror}).") from exc
+        raise TailnetProblem(f"{SYSTEM} would not tie Tailscale to Freefall (error {exc.winerror}).") from exc
     return job

@@ -14,8 +14,8 @@ ACTING = settings.Settings(planner=settings.PLANNER_CLAUDE, mode=protocol.MODE_D
 @pytest.fixture
 def bar(qapp, screen, monkeypatch):
     restored = []
-    monkeypatch.setattr(prompt_module.win32, "foreground_window", lambda: 4242)
-    monkeypatch.setattr(prompt_module.win32, "restore_foreground", restored.append)
+    monkeypatch.setattr(prompt_module.desk, "foreground_window", lambda: 4242)
+    monkeypatch.setattr(prompt_module.desk, "restore_foreground", restored.append)
     bar = PromptBar()
     sent = []
     bar.submitted.connect(sent.append)
@@ -31,7 +31,7 @@ def test_enter_sends_the_trimmed_request_and_gives_focus_back(bar):
     prompt.field.returnPressed.emit()
 
     assert sent == ["open notepad"] and not prompt.isVisible()
-    assert restored == [4242] or not prompt_module.win32.IS_WINDOWS
+    assert restored == [4242]
 
 
 def test_enter_on_an_empty_field_sends_nothing(bar):
@@ -201,4 +201,4 @@ def test_the_tray_has_the_version_a_check_for_updates_and_a_switch(tray):
 
 
 def test_the_middle_of_no_window_is_nothing():
-    assert prompt_module.win32.window_centre(0) is None
+    assert prompt_module.desk.window_centre(0) is None

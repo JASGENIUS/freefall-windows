@@ -6,7 +6,7 @@ from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 
-from .. import win32
+from ..system import desk
 from . import theme
 
 SWITCH = QSize(40, 22)
@@ -57,7 +57,7 @@ class Switch(QCheckBox):
     def _move(self, on: bool) -> None:
         start, self._at = self._knob, 1.0 if on else 0.0
         self._slide.stop()
-        if self.isVisible() and win32.animations_on():
+        if self.isVisible() and desk.animations_on():
             self._slide.setStartValue(start)
             self._slide.setEndValue(self._at)
             self._slide.start()

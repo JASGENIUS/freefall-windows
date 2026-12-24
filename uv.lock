@@ -308,7 +308,8 @@ dependencies = [
     { name = "mss" },
     { name = "numpy" },
     { name = "onnx-asr" },
-    { name = "onnxruntime-directml" },
+    { name = "onnxruntime", marker = "sys_platform == 'darwin'" },
+    { name = "onnxruntime-directml", marker = "sys_platform == 'win32'" },
     { name = "packaging" },
     { name = "pillow" },
     { name = "protobuf" },
@@ -317,11 +318,21 @@ dependencies = [
     { name = "pydantic-core" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
+    { name = "pyobjc-core", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-coreaudio", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-coremedia", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-coretext", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-screencapturekit", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-security", marker = "sys_platform == 'darwin'" },
     { name = "pyside6-essentials" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
     { name = "python-socks" },
-    { name = "pywin32" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "referencing" },
     { name = "rpds-py" },
     { name = "segno" },
@@ -367,7 +378,8 @@ requires-dist = [
     { name = "mss", specifier = "==10.2.0" },
     { name = "numpy", specifier = "==2.5.5" },
     { name = "onnx-asr", specifier = "==0.13.0" },
-    { name = "onnxruntime-directml", specifier = "==1.24.4" },
+    { name = "onnxruntime", marker = "sys_platform == 'darwin'", specifier = "==1.24.4" },
+    { name = "onnxruntime-directml", marker = "sys_platform == 'win32'", specifier = "==1.24.4" },
     { name = "packaging", specifier = "==26.4" },
     { name = "pillow", specifier = "==13.0.0" },
     { name = "protobuf", specifier = "==7.37.1" },
@@ -376,11 +388,21 @@ requires-dist = [
     { name = "pydantic-core", specifier = "==2.50.5" },
     { name = "pydantic-settings", specifier = "==2.16.4" },
     { name = "pyjwt", specifier = "==2.15.1" },
+    { name = "pyobjc-core", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-coreaudio", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-coremedia", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-coretext", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-screencapturekit", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
+    { name = "pyobjc-framework-security", marker = "sys_platform == 'darwin'", specifier = "==13.1" },
     { name = "pyside6-essentials", specifier = "==6.12.1" },
     { name = "python-dotenv", specifier = "==1.2.4" },
     { name = "python-multipart", specifier = "==0.0.34" },
     { name = "python-socks", specifier = "==3.2.2" },
-    { name = "pywin32", specifier = "==312" },
+    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = "==312" },
     { name = "referencing", specifier = "==0.37.0" },
     { name = "rpds-py", specifier = "==2026.9.1" },
     { name = "segno", specifier = "==1.6.6" },
@@ -607,6 +629,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2a/7e/769b3d2396cf668bd479943234ac967d82b051a8d9ac6ff350c477b971a0/onnx_asr-0.13.0.tar.gz", hash = "sha256:e095c2c4c45ed6f910e50a2d98ee40f2d99a1e7bdeb4a2355e83c14a19083fd1", size = 87076, upload-time = "2026-12-11T05:10:23.712Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b4/80/ae4dee0244d9053631764e3ee52493432c54e181fd37d777951329f39c30/onnx_asr-0.13.0-py3-none-any.whl", hash = "sha256:086b6b8caf6986e23d80a992dec4066e4427df315345a0bb0f342002861141cd", size = 340379, upload-time = "2026-12-11T05:10:21.994Z" },
+]
+
+[[package]]
+name = "onnxruntime"
+version = "1.24.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "flatbuffers" },
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "protobuf" },
+    { name = "sympy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d7/38/31db1b232b4ba960065a90c1506ad7a56995cd8482033184e97fadca17cc/onnxruntime-1.24.4-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:cad1c2b3f455c55678ab2a8caa51fb420c25e6e3cf10f4c23653cdabedc8de78", size = 17341875, upload-time = "2026-03-17T22:05:51.669Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/f0/8a21ec0a97e40abb7d8da1e8b20fb9e1af509cc6d191f6faa75f73622fb2/onnxruntime-1.24.4-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:e99a48078baaefa2b50fe5836c319499f71f13f76ed32d0211f39109147a49e0", size = 17341922, upload-time = "2026-03-17T22:03:56.364Z" },
 ]
 
 [[package]]
@@ -937,6 +975,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/b7/bb6fb248578e1f2e8ba3a1cac7978a7e61b2c4e23d35f0309eda5e40a6b6/pyobjc_framework_screencapturekit-13.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:f8ac6398261198f793998dfe059740a33d444d4410a2ad1b4734af578f42857e", size = 12737, upload-time = "2026-11-24T20:22:25.711Z" },
     { url = "https://files.pythonhosted.org/packages/7b/61/95e4635fa50ea635dd3e7a509821a2d398cfec1ef951f36727019df76df8/pyobjc_framework_screencapturekit-13.1-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:99deee0170548ccabde361872569e866ea3e2c80890798c4cc946a274ad7a4a7", size = 12745, upload-time = "2026-11-24T20:22:26.426Z" },
     { url = "https://files.pythonhosted.org/packages/e0/19/0cb3ae83d321b1e27fc466968f260bf377d58104ce914588cdea08c5631c/pyobjc_framework_screencapturekit-13.1-cp313-cp313t-macosx_10_13_universal2.whl", hash = "sha256:c6a511318d1cdacb03dfcd617a4c54e04b3ee6f84c3ef77b983741568cb4ab02", size = 12950, upload-time = "2026-11-24T20:22:27.198Z" },
+]
+
+[[package]]
+name = "pyobjc-framework-security"
+version = "13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/66/6f/1649b7e0a80badecbe659cdb4bd5dc64716211dd359a296e4e77300a10a6/pyobjc_framework_security-13.1.tar.gz", hash = "sha256:69e1eeadf65888a12e874290a1fc9d856aa61316fb12ac12586ea71e7eaa1137", size = 181961, upload-time = "2026-11-24T20:26:31.057Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/27/23/a54e654f681248a0c9e68486af5bee6189f712d08227f51b16795bc0005c/pyobjc_framework_security-13.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:9040f43f0ebda725f120b9d9aa435d875a42069e619a831304807530827af1d9", size = 44400, upload-time = "2026-11-24T20:22:45.566Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/d3/6f384002c8965a14c522433d4770898d87c3bc5c252bab37d18925dadebd/pyobjc_framework_security-13.1-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:81a7c6337d1ba34b016b5fef86ee3677fdef6abcb5b46817e29526d0fde083ca", size = 44441, upload-time = "2026-11-24T20:22:46.34Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/21/90e67b0ab2b77385501a6573a64b1d85651cf566f17dc5fbd3c4e4ce6b3c/pyobjc_framework_security-13.1-cp313-cp313t-macosx_10_13_universal2.whl", hash = "sha256:8da524adbd07881b66e4b6b3de75c8c7051a4c6480081a96cd0e533f9fd1f60d", size = 45356, upload-time = "2026-11-24T20:22:47.159Z" },
 ]
 
 [[package]]

@@ -151,4 +151,10 @@ class StripBackend:
 
 
 def make_backend(prefer: str = "auto") -> Any:
-    return StripBackend() if sys.platform == "win32" else backends.make_backend(prefer)
+    if sys.platform == "win32":
+        return StripBackend()
+    if sys.platform == "darwin":
+        from .mac_pictures import MacBackend
+
+        return MacBackend()
+    return backends.make_backend(prefer)

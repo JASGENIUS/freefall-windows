@@ -14,8 +14,9 @@ from collections import deque
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QGuiApplication
 
-from . import events, steering, voice, win32
+from . import events, steering, voice
 from .events import UiEvent
+from .system import desk
 from .ui.hud import PAUSED
 from .ui.listening_pill import AWAKE, HEARING, IDLE
 
@@ -66,7 +67,7 @@ class SpeechControl:
         self._hotkey_timer.start()
 
     def _poll_hotkey(self) -> None:
-        held = win32.key_is_down(self._hotkey_key)
+        held = desk.key_is_down(self._hotkey_key)
         if held and not self.recorder.recording and self._may_talk():
             if time.monotonic() - self._hotkey_down_at >= TALK_AFTER_S:
                 self._start_talking()

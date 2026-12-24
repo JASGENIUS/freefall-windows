@@ -139,11 +139,11 @@ def install(monkeypatch, displays=(DISPLAY,)):
     FakeMonitor.start_error, FakeCapturer.blind = None, False
     FakeMouse.at, FakeMouse.puts = FakeMouse.HOME, []
     monkeypatch.setattr(session_module, "PointerLoan", lambda: PointerLoan(FakeMouse.where, FakeMouse.put))
-    monkeypatch.setattr(session_module.win32, "typing_picks_an_icon", lambda: False)
+    monkeypatch.setattr(session_module.desk, "typing_picks_an_icon", lambda: False)
     monkeypatch.setattr(session_module, "ScreenWatch", FakeCapturer)
     monkeypatch.setattr(session_module, "PICTURE_WAIT_S", 0.3)
-    monkeypatch.setattr(session_module.win32, "holds_input", lambda: False)
-    monkeypatch.setattr(session_module.win32, "meant_for_us", lambda _kind: False)
+    monkeypatch.setattr(session_module.desk, "holds_input", lambda: False)
+    monkeypatch.setattr(session_module.desk, "meant_for_us", lambda _kind: False)
     monkeypatch.setattr(session_module, "UserInputMonitor", FakeMonitor)
     monkeypatch.setattr(session_module, "Executor", FakeExecutor)
     monkeypatch.setattr(session_module, "make_input_backend", lambda live: f"input(live={live})")

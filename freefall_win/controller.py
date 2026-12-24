@@ -9,7 +9,7 @@ from PySide6.QtCore import QObject, QRect, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import api_keys, brainproc, events, protocol, settings, steering, voice, win32
+from . import api_keys, brainproc, events, protocol, settings, steering, voice
 from .api_providers import API_PROVIDERS
 from .claude_engine import LOOKING, ClaudeHost, ClaudeRun
 from .claude_engine import SOURCE as SOURCE_CLAUDE
@@ -20,6 +20,7 @@ from .report import CONFIRMATIONS_QUESTION, DRIVE_QUESTION, key_question, log_li
 from .session import HELD_BACK, SessionConfig, pointer_home
 from .session_runner import SessionRunner
 from .speech_control import AUDIO, HEARD, PAUSED, VOICE_ERROR, SpeechControl, transcript
+from .system import desk
 from .ui.agent_cursor import AgentCursor, step_tag
 from .ui.hotkey import HOTKEY_ID, HotkeyFilter
 from .ui.hud import Hud
@@ -27,9 +28,10 @@ from .ui.key_dialog import ask_key
 from .ui.listening_pill import Pills
 from .ui.prompt_bar import PromptBar
 from .ui.screens import work_area
-from .ui.settings_window import PHONE, SettingsWindow
+from .ui.settings_window import PERMISSIONS, PHONE, SettingsWindow
 from .ui.tray import Tray
 from .updater import Updater
+from .words import ICON, MENU, SHORTCUT_KEYS, VARIABLE
 
 log = logging.getLogger("freefall_win")
 
@@ -52,7 +54,7 @@ def brain_spec(current: settings.Settings) -> brainproc.BrainSpec:
     key, _source = api_keys.look_up(provider.name)
     if not key:
         raise brainproc.BrainError(
-            f"There is no key for {provider.title} yet. Add one in Freefall's settings. They are in the tray menu."
+            f"There is no key for {provider.title} yet. Add one in Freefall's settings. They are in the {MENU}."
         )
     return brainproc.BrainSpec(current.brain_provider, key_env=provider.key_env, key=key)
 
@@ -166,6 +168,8 @@ class Controller(SpeechControl, PhoneControl, QObject):
         if self.settings.phone:
             self._set_phone()
         self.updater.start(self.settings.auto_update)
+        if desk.not_allowed(self._acts()):  # on a Mac, the first time
+            self.open_settings(PERMISSIONS)
 
     def quit(self) -> None:
         log.info("quit")
@@ -173,8 +177,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
         self.updater.stop()
         self._generation += 1  # nothing from the old session is shown any more
         self._hotkey_timer.stop()
-        if win32.IS_WINDOWS:
-            win32.unregister_hotkey(HOTKEY_ID)
+        desk.unregister_hotkey(HOTKEY_ID)
         self.recorder.stop()
         self._listener_check.stop()
         self._pill_timer.stop()
@@ -188,41 +191,41 @@ class Controller(SpeechControl, PhoneControl, QObject):
         self.app.quit()
 
     def _register_hotkey(self) -> None:
-        if not win32.IS_WINDOWS:
-            return
         try:
-            modifiers, key = win32.parse_hotkey(self.settings.hotkey)
+            modifiers, key = desk.parse_hotkey(self.settings.hotkey)
         except ValueError as exc:
-            self._notice(f"The shortcut {self.settings.hotkey!r} is not valid: {exc}. Use the tray icon instead.")
+            self._notice(f"The shortcut {self.settings.hotkey!r} is not valid: {exc}. Use the {ICON} instead.")
             return
         if not self._take_hotkey(modifiers, key):
             self._notice(
-                f"Another program already uses {self.settings.hotkey.title()}. Click the tray icon to ask Freefall, "
+                f"Another program already uses {self.settings.hotkey.title()}. Click the {ICON} to ask Freefall, "
                 "or pick another shortcut in its settings."
             )
 
     def _take_hotkey(self, modifiers: int, key: int) -> bool:
         """Listen for this shortcut. False when another program has it."""
         self.app.installNativeEventFilter(self._hotkey_filter)  # once is enough, and again does no harm
-        if not win32.register_hotkey(HOTKEY_ID, modifiers, key):
+        if not desk.register_hotkey(HOTKEY_ID, modifiers, key):
             return False
         self._hotkey_key = key
         return True
 
     def _change_hotkey(self, typed: str) -> None:
-        """Another shortcut, from now on. The old one stays when Windows does not give us the new one."""
+        """Another shortcut, from now on. The old one stays when another program has the new one."""
         try:
-            modifiers, key = win32.parse_hotkey(typed)
+            modifiers, key = desk.parse_hotkey(typed)
         except ValueError:
-            problem = "Use Space, Enter, Tab, F1 to F4, a letter or a number, with Ctrl, Alt, Shift or Win."
+            problem = (
+                f"Use Space, Enter, Tab, F1 to F4, a letter or a number, with {SHORTCUT_KEYS.replace(' and ', ' or ')}."
+            )
         else:
-            if win32.is_in_the_way(modifiers, key):
+            if desk.is_in_the_way(modifiers, key):
                 self._show_settings()
                 self.window.general.say_about_hotkey(
-                    f"{typed.title()} is used for other things. Hold two of Ctrl, Alt, Shift and Win, or use Space."
+                    f"{typed.title()} is used for other things. Hold two of {SHORTCUT_KEYS}, or use Space."
                 )
                 return
-            win32.unregister_hotkey(HOTKEY_ID)
+            desk.unregister_hotkey(HOTKEY_ID)
             if self._take_hotkey(modifiers, key):
                 self._apply(self.settings.with_(hotkey=typed))
                 self.window.general.say_about_hotkey(f"{typed.title()} opens Freefall now. Hold it to talk.")
@@ -378,7 +381,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
             self._notice(str(exc))
             return
         self._key_changed(name)
-        left = f" It still uses the one in the Windows variable {provider.key_env}." if api_keys.source(name) else ""
+        left = f" It still uses the one in the {VARIABLE} {provider.key_env}." if api_keys.source(name) else ""
         self._notice(f"Freefall has forgotten the {provider.title} key.{left}", tone="done", label="Key removed")
 
     def _key_changed(self, name: str) -> None:
@@ -466,6 +469,10 @@ class Controller(SpeechControl, PhoneControl, QObject):
         if QApplication.activeModalWidget() is not None:  # asked aloud: the planner could click "Yes" for the user
             self._notice("Answer the question on the screen first. Then ask again.", tone="wait", label="Waiting")
             return
+        if problem := desk.not_allowed(self._acts()):
+            self._notice(problem, tone="wait", label="Not allowed yet")
+            self.open_settings(PERMISSIONS)
+            return
         planner = self.settings.planner
         if planner not in self.settings.accepted_planners:
             if not self._ask("Before the first request", recipient_question(planner)):
@@ -504,6 +511,10 @@ class Controller(SpeechControl, PhoneControl, QObject):
             ).start()
         else:
             runner.submit(text)
+
+    def _acts(self) -> bool:
+        """Whether requests really use the mouse and keyboard."""
+        return self.settings.effective_mode == protocol.MODE_DRIVE
 
     def _show_cursor(self) -> None:
         """Freefall's own pointer is on screen for the whole request."""
@@ -574,7 +585,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
                 self._load_speech()
             case events.CLOSED:
                 self._ready = False
-                self._down = f"Freefall is disconnected. {event.text} Use Restart in the tray menu."
+                self._down = f"Freefall is disconnected. {event.text} Use Restart in the {MENU}."
                 self._problem = self._problem or self._down
                 self._finish()
             case events.LABEL:

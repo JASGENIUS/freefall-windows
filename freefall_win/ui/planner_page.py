@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from .. import api_keys, api_providers, model_lists, settings
 from ..api_providers import API_PROVIDERS
 from ..model_lists import ListProblem, Model
+from ..words import KEY_STORE, SYSTEM
 from . import theme
 from .controls import PAGE_TITLE, ROW_SIDE, Card, heading, page_layout, soft
 
@@ -162,12 +163,12 @@ class PlannerPage(QWidget):
         source = api_keys.source(provider.name)
         self.key_state.setText(
             {
-                api_keys.SAVED: "Saved in Windows Credential Manager",
-                api_keys.FROM_WINDOWS: f"From {provider.key_env} in Windows",
+                api_keys.SAVED: f"Saved in {KEY_STORE}",
+                api_keys.FROM_SYSTEM: f"From {provider.key_env} in {SYSTEM}",
             }.get(source, "No key yet")
         )
         self.key_button.setText(
-            {api_keys.SAVED: "Change...", api_keys.FROM_WINDOWS: "Use another..."}.get(source, "Add key...")
+            {api_keys.SAVED: "Change...", api_keys.FROM_SYSTEM: "Use another..."}.get(source, "Add key...")
         )
         self.remove_button.setVisible(source == api_keys.SAVED)
         self.key_link.setText(f'<a href="{html.escape(provider.key_page)}">Get a key</a>')

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "freefall-win"
 dynamic = ["version"]
-description = "Freefall for Windows: say or type what you want done, and it uses your PC to do it. Runs on Claude Code, a ChatGPT plan or an API key."
+description = "Freefall for Windows and Mac: say or type what you want done, and it uses your computer to do it. Runs on Claude Code, a ChatGPT plan or an API key."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md"]
@@ -13,6 +13,7 @@ requires-python = ">=3.12,<3.14"
 classifiers = [
   "Operating System :: Microsoft :: Windows :: Windows 11",
   "Operating System :: Microsoft :: Windows :: Windows 10",
+  "Operating System :: MacOS :: MacOS X",
   "Programming Language :: Python :: 3",
 ]
 # Exact pins, as upstream does: this program uses your mouse and keyboard, and updates itself.
@@ -21,14 +22,17 @@ dependencies = [
   # GitHub may pack the same commit differently one day, and installing would then fail.
   "freefall @ https://github.com/walidboulanouar/freefall/archive/67d375713405aab12cea4bc5eadab121d822af71.zip",
   "PySide6-Essentials==6.12.1",
-  "pywin32==312",
+  "pywin32==312; sys_platform == 'win32'",
   "sounddevice==0.5.6",
-  # Speech on this PC. The DirectML build of the runtime has the processor's code too, and takes the place of
+  # Speech on this computer. On Windows the DirectML build of the runtime has the processor's code too, and takes the place of
   # `onnxruntime`: the two cannot be installed together, so do not add upstream's local-stt extra.
   "onnx-asr==0.13.0",
-  "onnxruntime-directml==1.24.4",
+  "onnxruntime-directml==1.24.4; sys_platform == 'win32'",
+  "onnxruntime==1.24.4; sys_platform == 'darwin'",
   "numpy==2.5.5",
   "segno==1.6.6",  # the code the phone scans
+  # The Mac's own calls: the keychain here, the rest with Freefall itself.
+  "pyobjc-framework-Security==13.1; sys_platform == 'darwin'",
   # What the ones above need in turn. An installed copy does not see uv.lock, so without these an update would bring in
   # whatever was published last, tested by nobody. tests/test_check_version.py says when one is missing.
   "annotated-types==0.8.0",
@@ -58,6 +62,15 @@ dependencies = [
   "pydantic-core==2.50.5",
   "pydantic-settings==2.16.4",
   "pyjwt==2.15.1",
+  "pyobjc-core==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-ApplicationServices==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-AVFoundation==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-CoreAudio==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-CoreMedia==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-CoreText==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",
+  "pyobjc-framework-ScreenCaptureKit==13.1; sys_platform == 'darwin'",
   "python-dotenv==1.2.4",
   "python-multipart==0.0.34",
   "python-socks==3.2.2",
@@ -89,7 +102,7 @@ include = ["freefall_win*"]
 version = { attr = "freefall_win.__version__" }
 
 [tool.setuptools.package-data]
-freefall_win = ["freefall.ico", "ui/art/*.svg", "phone_page/*"]
+freefall_win = ["freefall.ico", "ui/art/*.svg", "phone_page/*", "mac_app/launcher", "mac_app/*.icns"]
 
 [tool.ruff]
 line-length = 120

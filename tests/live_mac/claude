@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Stands in for Claude Code on GitHub's Mac: no account, no model, nothing sent. It takes requests the way Claude Code
+does and answers each one with the lines written after "lines:" in it, through Freefall's own tools.
+
+A request reads: lines: press cmd+space; wait 400; type "TextEdit"
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+
+class Tools:
+    """Freefall's MCP server, started as Claude Code would."""
+
+    def __init__(self, config_path: str) -> None:
+        with open(config_path, encoding="utf-8") as file:
+            server = json.load(file)["mcpServers"]["freefall"]
+        self.process = subprocess.Popen(
+            [server["command"], *server["args"]], env=os.environ | server["env"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+        self.number = 0
+        about = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "stand-in", "version": "1"}}
+        self.ask("initialize", about)
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def send(self, message: dict) -> None:
+        self.process.stdin.write(json.dumps(message).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def ask(self, method: str, params: dict) -> dict:
+        self.number += 1
+        self.send({"jsonrpc": "2.0", "id": self.number, "method": method, "params": params})
+        for line in self.process.stdout:
+            answer = json.loads(line)
+            if answer.get("id") == self.number:
+                return answer
+        raise RuntimeError("the MCP server is gone")
+
+    def call(self, name: str, **arguments) -> str:
+        say({"type": "assistant", "message": {"content": [tool_use(name, arguments)]}})
+        began = time.perf_counter()
+        answer = self.ask("tools/call", {"name": name, "arguments": arguments})
+        words = [p.get("text", f"<{p.get('type')}>") for p in answer.get("result", {}).get("content", [])]
+        said = " ".join(words) or json.dumps(answer)[:500]
+        note(f"{name} {time.perf_counter() - began:.2f} s: {said[:700]}")
+        return said
+
+
+def tool_use(name: str, arguments: dict) -> dict:
+    return {"type": "tool_use", "name": f"mcp__freefall__{name}", "input": arguments}
+
+
+def say(message: dict) -> None:
+    print(json.dumps(message), flush=True)
+
+
+def note(text: str) -> None:
+    with open("/tmp/freefall-live.txt", "a", encoding="utf-8") as file:
+        file.write(text + "\n")
+
+
+def main() -> None:
+    tools = Tools(sys.argv[sys.argv.index("--mcp-config") + 1])
+    for line in sys.stdin:
+        message = json.loads(line)
+        if message.get("type") != "user":
+            continue
+        request = " ".join(part.get("text", "") for part in message["message"]["content"])
+        note(f"request {request[:300]}")
+        tools.call("freefall_observe")
+        lines = [part.strip() for part in request.partition("lines:")[2].split(";") if part.strip()]
+        said = tools.call("freefall_act", lines=lines)
+        say({"type": "result", "subtype": "success", "is_error": False, "result": f"Did it. {said[:80]}"})
+
+
+main()

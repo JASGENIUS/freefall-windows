@@ -1,4 +1,4 @@
-"""API keys, kept in Windows Credential Manager for this Windows user.
+"""API keys, kept in the system's own safe for this user: Windows Credential Manager, or the keychain on a Mac.
 
 A key is never written to the settings, a log or a command line. It goes to one place: the brain, while the
 service it belongs to is the chosen planner (`brainproc.child_environment`)."""
@@ -10,10 +10,11 @@ import re
 
 from . import credentials
 from .api_providers import API_PROVIDERS, owner_of
+from .words import PRODUCT, SYSTEM
 
-TARGET = "Freefall for Windows: {}"
+TARGET = PRODUCT + ": {}"
 SAVED = "saved"
-FROM_WINDOWS = "environment"  # a variable the user set in Windows, such as GEMINI_API_KEY
+FROM_SYSTEM = "environment"  # a variable the user set for every program, such as GEMINI_API_KEY
 KEY = re.compile(r"[\x21-\x7e]{16,512}")
 NOT_A_KEY = "That does not look like a key. Copy the whole key again: one line, without spaces."
 
@@ -42,9 +43,9 @@ def save(name: str, typed: str) -> None:
     """Keep the key for this service. Raises KeyProblem."""
     key = checked(name, typed)
     try:
-        credentials.save(_target(name), API_PROVIDERS[name].title, key, "The API key Freefall for Windows plans with")
+        credentials.save(_target(name), API_PROVIDERS[name].title, key, f"The API key {PRODUCT} plans with")
     except credentials.CredentialError as exc:
-        raise KeyProblem(f"Windows could not save the key: {exc}") from None
+        raise KeyProblem(f"{SYSTEM} could not save the key: {exc}") from None
 
 
 def remove(name: str) -> None:
@@ -52,14 +53,14 @@ def remove(name: str) -> None:
     try:
         credentials.remove(_target(name))
     except credentials.CredentialError as exc:
-        raise KeyProblem(f"Windows could not remove the key: {exc}") from None
+        raise KeyProblem(f"{SYSTEM} could not remove the key: {exc}") from None
 
 
 def look_up(name: str) -> tuple[str, str]:
     """(the key, where it is from). A saved key comes before a variable. Two empty strings when there is none."""
     for key, source in (
         (credentials.read(_target(name)), SAVED),
-        (os.environ.get(API_PROVIDERS[name].key_env, ""), FROM_WINDOWS),
+        (os.environ.get(API_PROVIDERS[name].key_env, ""), FROM_SYSTEM),
     ):
         try:
             return checked(name, key), source
@@ -69,5 +70,5 @@ def look_up(name: str) -> tuple[str, str]:
 
 
 def source(name: str) -> str:
-    """Where the key for this service is from: SAVED, FROM_WINDOWS, or empty when there is none."""
+    """Where the key for this service is from: SAVED, FROM_SYSTEM, or empty when there is none."""
     return look_up(name)[1]

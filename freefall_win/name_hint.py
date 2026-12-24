@@ -22,10 +22,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .words import NOTES_APP
+
 log = logging.getLogger("freefall_win")
 
 # How the name is used, as text that came before. Whisper copies its manner: the name, a comma, a request.
-HINT = "{name}, open Notepad. {name}, stop."
+HINT = f"{{name}}, open {NOTES_APP}. {{name}}, stop."
 BEFORE = "<|startofprev|>"  # Whisper's mark for text that came before the audio
 BACKED = 0.4  # how much of a request the reading without the hint must have as well, 0 to 1
 RUN = 3  # counted in runs of at least this many letters

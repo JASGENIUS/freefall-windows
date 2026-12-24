@@ -17,14 +17,15 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from . import brainproc, events, protocol, settings, steering, trust_win
+from . import brainproc, events, protocol, settings, steering
 from .events import EventSink, UiEvent
+from .system import trust
+from .words import IS_MAC
 
 MCP_SERVER = "freefall"
 SOURCE = "claude"  # marks this planner's own state labels
@@ -40,7 +41,9 @@ ROUTING_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "AWS_", "GOOGLE_", "VERTEX
 # Where npm keeps the real program, next to the `claude` shim it puts on PATH.
 NATIVE_UNDER_SHIM = Path("node_modules") / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
 SHIM_SUFFIXES = frozenset({"", ".cmd", ".bat", ".ps1"})
-CREATE_NO_WINDOW = 0x0800_0000
+# A Mac gives a program that was opened from the Finder a short PATH, without the places people install to.
+MAC_PLACES = (".local/bin", ".claude/local", "/opt/homebrew/bin", "/usr/local/bin", ".npm-global/bin", ".bun/bin")
+MAC_PLACES += (".volta/bin",)
 SHOWN_CHARS = 160
 LOOKING = "Looking at the screen"
 MAX_TURNS = 12  # then a new process: screenshots pile up in the conversation
@@ -55,7 +58,17 @@ MODE_NOTES = {
     ),
 }
 
-SYSTEM_PROMPT = f"""You are Freefall, an agent that operates the user's Windows computer through the freefall tools.
+WINDOWS_NOTES = """Windows notes:
+- To open an app: press win, wait 400, type its name, wait 500, press return. win is pressed alone, never in a shortcut.
+- ctrl+l focuses a browser address bar, ctrl+t opens a tab, alt+tab switches apps, win+e opens File Explorer."""
+MAC_NOTES = """Mac notes:
+- To open an app: press cmd+space, wait 400, type its name, wait 500, press return.
+- Shortcuts use cmd where Windows uses ctrl: cmd+c copies, cmd+v pastes, cmd+z undoes, cmd+a selects all, cmd+s saves.
+- cmd+l focuses a browser address bar, cmd+t opens a tab, cmd+n opens a window, cmd+w closes one, cmd+tab switches apps, cmd+q quits the app in front.
+- The menus of the app in front are at the top of the screen, not in its window. A red dot at a window's top left closes the window; its app stays open.
+- An app can be open without a window. cmd+n makes one."""
+
+SYSTEM_PROMPT = f"""You are Freefall, an agent that operates the user's {"Mac" if IS_MAC else "Windows computer"} through the freefall tools.
 
 The user speaks or types a short line, so requests are brief and informal, and speech-to-text may mishear a word: go with the likeliest meaning. This is one continuing conversation: "do it", "again", "no, the other one" refer to what came before.
 
@@ -66,10 +79,10 @@ Do the task:
 
 Be quick:
 - When the first steps do not depend on what is on screen (opening an app or a site, a keyboard shortcut), act first and look afterwards.
-- Typing goes to whichever window is in front, and windows move between requests. Unless you open the app from Start in the same call, look before you type, and never type at a position you remember from an earlier request. Take special care not to type into a terminal or a chat: Enter there runs or sends it.
+- Typing goes to whichever window is in front, and windows move between requests. Unless you open the app in the same call, look before you type, and never type at a position you remember from an earlier request. Take special care not to type into a terminal or a chat: Enter there runs or sends it.
 - Put steps that need no look in between into one freefall_act call, up to 8 lines (more when drawing or playing a game with the keyboard).
 - Prefer a keyboard shortcut to the mouse when one does the job.
-- wait 300 to 600 after opening Start or a menu. For a slow app, a page or an opponent's move, ask for plenty, such as wait 5000: it ends early once the screen has changed and come to rest.
+- wait 300 to 600 after opening {"Spotlight" if IS_MAC else "Start"} or a menu. For a slow app, a page or an opponent's move, ask for plenty, such as wait 5000: it ends early once the screen has changed and come to rest.
 - Look again only when the next step depends on the result, and once at the end to check it worked.
 - Never send a wait as a step by itself before looking: a look already takes a moment. Put the wait at the end of the lines that need it.
 
@@ -103,14 +116,12 @@ double X Y
 drag X1 Y1 X2 Y2
 scroll X Y DX DY          (DY > 0 scrolls down by about DY pixels)
 type "text"               (types into the focused field; \\n for a new line)
-press KEY[+KEY]           (press ctrl+l, press return, press alt+tab)
+press KEY[+KEY]           (press {"cmd+l, press return, press cmd+tab" if IS_MAC else "ctrl+l, press return, press alt+tab"})
 hold KEY | release KEY    (any key, for as long as the lines in between take; release what you hold)
 hold mouse | release mouse (the left button, where the pointer is)
 wait MS                   (at most 10000; from 1000 up it ends by itself soon after the screen has changed and come to rest)
 
-Windows notes:
-- To open an app: press win, wait 400, type its name, wait 500, press return. win is pressed alone, never in a shortcut.
-- ctrl+l focuses a browser address bar, ctrl+t opens a tab, alt+tab switches apps, win+e opens File Explorer.
+{MAC_NOTES if IS_MAC else WINDOWS_NOTES}
 - In type "...", write each backslash of a path twice.
 - Click the centre of a target. Never guess coordinates outside the screenshot.
 
@@ -134,7 +145,7 @@ def find_claude(environ: dict[str, str] | None = None) -> str | None:
     used: PATH is where the user installed it. Where `claude` is npm's shim,
     the real program next to it is returned, so cmd.exe is not involved."""
     path = (os.environ if environ is None else environ).get("PATH")
-    found = shutil.which("claude", path=path)
+    found = shutil.which("claude", path=_wider(path) if IS_MAC else path)
     if found is None or not os.path.isabs(found):
         return None
     native = Path(found).parent / NATIVE_UNDER_SHIM
@@ -143,17 +154,23 @@ def find_claude(environ: dict[str, str] | None = None) -> str | None:
     return found
 
 
+def _wider(path: str | None) -> str:
+    """This PATH, and after it the folders that programs are usually in on a Mac."""
+    home = Path.home()
+    return os.pathsep.join([*filter(None, [path]), *(str(home / place) for place in MAC_PLACES)])
+
+
 def claude_problem(claude: str) -> str | None:
     """Why this Claude Code program will not be run, or None. It and its folder, and
     where a link leads, must be changeable only by this user or the system."""
     program = Path(claude)
-    if not trust_win.available():
+    if not trust.available():
         return f"Freefall could not check who can change Claude Code at {program}, so it will not run it."
     try:
         real = program.resolve(strict=True)
     except (OSError, RuntimeError):
         return f"Claude Code at {program} could not be read."
-    if all(trust_win.safe_owner(place) for place in {program, program.parent, real, real.parent}):
+    if all(trust.safe_owner(place) for place in {program, program.parent, real, real.parent}):
         return None
     return f"Claude Code at {program} can be changed by another account or app, so Freefall will not run it."
 
@@ -161,11 +178,12 @@ def claude_problem(claude: str) -> str | None:
 def child_environment(environ: dict[str, str]) -> dict[str, str]:
     """Claude Code's environment without keys or routing overrides, so it uses
     the Anthropic account it is signed in to and nothing else."""
-    return {
+    kept = {
         name: value
         for name, value in brainproc.without_secrets(environ).items()
         if not name.upper().startswith(ROUTING_PREFIXES)
     }
+    return kept | {"PATH": _wider(kept.get("PATH"))} if IS_MAC else kept  # npm's `claude` has to find node
 
 
 def mcp_config(python: str, port: int) -> dict[str, Any]:
@@ -308,7 +326,7 @@ def start_process(port: int, work_dir: Path, model: str) -> subprocess.Popen:
         text=True,
         encoding="utf-8",
         errors="replace",
-        creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        **brainproc.in_background(),
     )
 
 

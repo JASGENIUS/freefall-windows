@@ -14,13 +14,14 @@ from PySide6.QtCore import QTimer
 from . import phone_link, phone_server, voice
 from .phone_link import LinkState, PhoneLink
 from .ui.hud import Card
+from .words import COMPUTER
 
 log = logging.getLogger("freefall_win")
 
 MAX_CARD_CHARS = 4000
 TALK_LIMIT_MS = 75_000  # a phone that went away while the button was held must not keep the microphone here shut
 WAITING = 3  # sentences that wait for the one before them to become text
-FIRST_REQUEST = "Type your first request on the PC. Freefall has a question to ask before it starts."
+FIRST_REQUEST = f"Type your first request on the {COMPUTER}. Freefall has a question to ask before it starts."
 
 
 class PhoneControl:

@@ -1,4 +1,4 @@
-"""The user's choices, kept in %APPDATA%\\Freefall\\settings.json."""
+"""The user's choices, kept in settings.json: in %APPDATA%\\Freefall, or on a Mac in Library/Application Support."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 from . import api_providers, protocol
 from .api_providers import API_PROVIDERS
+from .words import IS_MAC, PRODUCT
 
 PLANNER_CODEX = "codex"
 PLANNER_CLAUDE = "claude"
@@ -29,7 +30,8 @@ PLANNER_RECIPIENTS |= {name: provider.recipient for name, provider in API_PROVID
 BRAIN_PROVIDERS = {PLANNER_CODEX: "chatgpt:", PLANNER_CLAUDE: "fake:demo"}
 
 DEFAULT_HOTKEY = "ctrl+space"
-DEFAULT_SPEECH_MODEL = "whisper:small"
+MAC_SPEECH = "parakeet:v3"
+DEFAULT_SPEECH_MODEL = MAC_SPEECH if IS_MAC else "whisper:small"
 DEFAULT_CLAUDE_MODEL = "sonnet"
 DEFAULT_WAKE_WORD = "freefall"
 DISPLAY_ALL = -1  # every display at once
@@ -108,6 +110,8 @@ class Settings:
 
 
 def data_dir() -> Path:
+    if IS_MAC:  # not "Freefall": that is the folder of upstream's own Mac app
+        return Path.home() / "Library" / "Application Support" / PRODUCT
     base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return Path(base) / "Freefall"
 
@@ -124,6 +128,8 @@ def is_model_name(text: object) -> bool:
 
 def log_dir() -> Path:
     """Logs stay on this computer: the local, not the roaming, application folder."""
+    if IS_MAC:
+        return Path.home() / "Library" / "Logs" / PRODUCT
     local = os.environ.get("LOCALAPPDATA")
     return Path(local) / "Freefall" / "logs" if local else data_dir() / "logs"
 

@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from freefall_win import win32
+from freefall_win.system import desk
 from freefall_win.ui import theme, widgets
 from freefall_win.ui.widgets import FloatingPanel, StepMarks, app_icon
 
 
 @pytest.fixture
 def panel(qapp, monkeypatch):
-    monkeypatch.setattr(win32, "hide_from_capture", lambda _hwnd: True)
+    monkeypatch.setattr(desk, "hide_from_capture", lambda _hwnd: True)
     panel = FloatingPanel(200, takes_focus=False)
     panel.panel.setFixedHeight(60)
     yield panel
@@ -23,7 +23,7 @@ def panel(qapp, monkeypatch):
 
 
 def test_a_panel_comes_down_from_the_edge_and_ends_where_it_belongs(panel, screen, monkeypatch):
-    monkeypatch.setattr(win32, "animations_on", lambda: True)
+    monkeypatch.setattr(desk, "animations_on", lambda: True)
     panel.place(screen)
 
     panel.show()
@@ -111,8 +111,8 @@ def test_all_text_can_be_read_in_both_modes(greys):
     assert contrast(greys.edge, greys.card) >= 3 and contrast(greys.edge, greys.window) >= 3
 
 
-def test_whether_windows_wants_animations_can_be_read():
-    spec = importlib.util.find_spec("freefall_win.win32")
+def test_whether_the_user_wants_animations_can_be_read():
+    spec = importlib.util.find_spec(desk.__name__)
     fresh = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fresh)
 

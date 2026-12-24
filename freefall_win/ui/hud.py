@@ -14,7 +14,7 @@ from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .. import win32
+from ..system import desk
 from . import theme
 from .widgets import FloatingPanel, StepMarks
 
@@ -296,8 +296,7 @@ class Hud(FloatingPanel):
         if not self.isVisible():
             self.show()
             self._relayout()  # a window that was never shown ignores the first move
-        if win32.IS_WINDOWS:
-            win32.set_click_through(int(self.winId()), click_through)
+        desk.set_click_through(int(self.winId()), click_through)
 
     def hideEvent(self, event) -> None:
         if self.card.kind != "result":  # an answer can still be read elsewhere once it is gone from here

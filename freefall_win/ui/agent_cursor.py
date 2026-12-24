@@ -16,7 +16,8 @@ from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, QSizeF, Qt, QTi
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from .. import settings, win32
+from .. import settings
+from ..system import desk
 from . import theme
 from .parachute import CANOPY_WAY, REACH, SILKS, draw_pointer
 
@@ -63,6 +64,7 @@ class AgentCursor(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.tip: tuple[float, float] | None = None  # where the arrow points, in desktop pixels
         self.tag = NAME
         self.shape, self.colour = settings.DEFAULT_POINTER, settings.DEFAULT_POINTER_COLOUR
@@ -111,7 +113,7 @@ class AgentCursor(QWidget):
             self._place()  # a window that was never shown ignores the first move
             self._ring_out()
             return
-        if self.shape == "parachute" and win32.animations_on():
+        if self.shape == "parachute" and desk.animations_on():
             self._sway.stop()
             self._lean = _trailing(x - self.tip[0], y - self.tip[1])
         self._glide.setStartValue(QPointF(*self.tip))
@@ -142,11 +144,10 @@ class AgentCursor(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if win32.IS_WINDOWS:
-            hwnd = int(self.winId())
-            win32.set_click_through(hwnd, True)
-            if not self._capture_hidden:
-                self._capture_hidden = win32.hide_from_capture(hwnd)
+        hwnd = int(self.winId())
+        desk.set_click_through(hwnd, True)
+        if not self._capture_hidden:
+            self._capture_hidden = desk.hide_from_capture(hwnd)
 
     def _glided(self, value: QPointF) -> None:
         self.tip = (value.x(), value.y())
@@ -171,12 +172,9 @@ class AgentCursor(QWidget):
         return self._lean * math.cos(2 * math.pi * SWINGS * part) * (1 - part) ** 2
 
     def _place(self) -> None:
-        reach, scale = REACH[self.shape], self.devicePixelRatioF()
+        reach, scale = REACH[self.shape], self.devicePixelRatioF() if desk.IN_PIXELS else 1.0
         x, y = round(self.tip[0] - reach.left * scale), round(self.tip[1] - reach.above * scale)
-        if win32.IS_WINDOWS:
-            win32.move_window(int(self.winId()), x, y)  # desktop pixels, whatever the display's scaling
-        else:
-            self.move(x, y)
+        desk.move_window(int(self.winId()), x, y)
 
     def hideEvent(self, event) -> None:
         for moving in (self._glide, self._ring, self._sway):

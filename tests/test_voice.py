@@ -410,7 +410,10 @@ def test_the_speech_model_is_told_the_language_and_given_more_threads(monkeypatc
     voice._tune("whisper:small")
     voice._tune("whisper:small")  # again changes nothing
 
-    assert local_speech.MODELS["whisper:small"].languages == ("en",) and local_speech.THREADS == voice.SPEECH_THREADS
+    assert (
+        local_speech.MODELS["whisper:small"].languages == ("en",)
+        and local_speech.THREADS == voice.desk.speech_threads()
+    )
     assert local_speech.MODELS["parakeet:v3"].languages == ()
 
 

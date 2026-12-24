@@ -17,7 +17,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import settings, win32
+from .. import settings
+from ..system import desk
+from ..words import IS_MAC
 from . import theme
 from .general_page import GeneralPage
 from .phone_page import PhonePage
@@ -29,7 +31,8 @@ SIZE = (840, 700)
 RAIL_WIDTH = 196
 ROW_HEIGHT = 36
 TICK = 14
-GENERAL, POINTER, PHONE = "general", "pointer", "phone"
+GENERAL, PERMISSIONS, POINTER, PHONE = "general", "permissions", "pointer", "phone"
+PERMISSION_ROW = ((PERMISSIONS, "Permissions"),) if IS_MAC else ()  # Windows does not ask
 PAGE = Qt.ItemDataRole.UserRole
 IN_USE = PAGE + 1
 
@@ -66,7 +69,7 @@ class SettingsWindow(QWidget):
         self.pages.setFixedWidth(RAIL_WIDTH)
         self.pages.setFont(theme.text_font(14))
         self.pages.setItemDelegate(Rail(self.pages))
-        own = ((GENERAL, "General"), (POINTER, "Pointer"), (PHONE, "Phone"), ("", "Who plans"))
+        own = ((GENERAL, "General"), *PERMISSION_ROW, (POINTER, "Pointer"), (PHONE, "Phone"), ("", "Who plans"))
         for page, name in (*own, *settings.PLANNER_NAMES.items()):
             item = QListWidgetItem(name)
             item.setData(PAGE, page)
@@ -77,7 +80,12 @@ class SettingsWindow(QWidget):
             self.pages.addItem(item)
         self.pages.currentItemChanged.connect(lambda *_: self._show_page())
         self.stack = QStackedWidget()
-        for page in (self.general, self.pointer, self.phone):
+        self._own = {GENERAL: self.general, POINTER: self.pointer, PHONE: self.phone}
+        if IS_MAC:
+            from .permissions_page import PermissionsPage
+
+            self._own[PERMISSIONS] = PermissionsPage()
+        for page in self._own.values():
             self.stack.addWidget(self._scrolling(page))
         self.stack.addWidget(self.planner)
         layout = QHBoxLayout(self)
@@ -113,8 +121,7 @@ class SettingsWindow(QWidget):
         self._show_page()
         self.showNormal()
         self.raise_()
-        if win32.IS_WINDOWS:
-            win32.take_foreground(int(self.winId()))
+        desk.take_foreground(int(self.winId()))
         self.activateWindow()
 
     def show_settings(self, current: settings.Settings) -> None:
@@ -133,7 +140,7 @@ class SettingsWindow(QWidget):
             self._show_page()
 
     def _show_page(self) -> None:
-        own = (GENERAL, POINTER, PHONE)
+        own = tuple(self._own)
         self.stack.setCurrentIndex(own.index(self.page) if self.page in own else len(own))
         if self.page not in own:
             self.planner.show_planner(self.page, self._current)

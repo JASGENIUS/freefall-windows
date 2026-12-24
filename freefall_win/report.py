@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from . import api_keys, events, settings
 from .api_providers import API_PROVIDERS
 from .events import UiEvent
+from .words import IS_MAC, KEY_STORE, VARIABLE
 
 LOGGED_CHARS = 200
 # Events whose text is our own or the brain's fixed wording. The text of the
@@ -71,9 +72,9 @@ def key_question(name: str, source: str) -> str:
     provider = API_PROVIDERS[name]
     now = {
         api_keys.SAVED: "A key is saved. Paste a new one to replace it, or leave this empty to remove it.",
-        api_keys.FROM_WINDOWS: f"Freefall can already use the key in the Windows variable {provider.key_env}. "
+        api_keys.FROM_SYSTEM: f"Freefall can already use the key in the {VARIABLE} {provider.key_env}. "
         "A key you paste here is used instead.",
     }.get(source, "Paste your key.")
-    kept = "It is kept in Windows Credential Manager on this PC."
+    kept = f"It is kept in {KEY_STORE}{'' if IS_MAC else ' on this PC'}."
     link = f'<a href="{html.escape(provider.key_page)}">{html.escape(provider.key_page)}</a>'
     return f"<p>{html.escape(provider.terms)}</p><p>Get a key: {link}</p><p>{html.escape(f'{now} {kept}')}</p>"

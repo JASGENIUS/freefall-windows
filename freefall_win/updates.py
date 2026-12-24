@@ -27,8 +27,10 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from . import __version__, brainproc, selftest, settings, trust_win, update_helper
+from . import __version__, brainproc, mac_app, selftest, settings, update_helper
+from .system import trust
 from .update_helper import Job, read_json, remove, write_json
+from .words import COMPUTER, IS_MAC
 
 log = logging.getLogger("freefall_win")
 
@@ -49,7 +51,6 @@ FETCH_LIMIT_S = 1800.0  # several hundred megabytes, the first time
 TEST_LIMIT_S = 180.0
 HELPER_LIMIT_S = 15.0
 POLL_S = 0.25
-BELOW_NORMAL_PRIORITY = 0x4000
 MAX_FAILURES = 2  # after this many the same version is only tried again when the user asks
 
 INSTALLED = "installed"  # by uv, from the repository above
@@ -130,7 +131,7 @@ def latest() -> str | None:
 # ----------------------------------------------------------------- this install
 def folder() -> Path:
     """Freefall's own folder for updates, on this PC only."""
-    return settings.log_dir().parent / "updates"
+    return (settings.data_dir() if IS_MAC else settings.log_dir().parent) / "updates"
 
 
 def log_path() -> Path:
@@ -158,29 +159,33 @@ def find_install() -> Install:
 
 
 def program() -> Path:
-    """What the Start menu opens."""
+    """What the Start menu opens. On a Mac: the app, when setup has made it, else the command."""
+    if IS_MAC:
+        app = mac_app.place()
+        return app if app.is_dir() else Path(sys.prefix) / "bin" / PACKAGE
     return Path(sys.prefix) / "Scripts" / "freefall-win.exe"
 
 
 def base_python() -> Path:
     """The Python this environment was made from. It is outside the environment, so it can run while that changes."""
-    return Path(sys.base_prefix) / "python.exe"
+    return Path(sys.base_prefix) / ("bin/python3" if IS_MAC else "python.exe")
 
 
 def find_uv() -> str:
     """uv, by absolute path. Like the planners, it has to be one that nobody but this user or the system can change."""
-    home, local = Path.home(), os.environ.get("LOCALAPPDATA", "")
-    places = [shutil.which("uv") or "", home / ".local" / "bin" / "uv.exe", home / ".cargo" / "bin" / "uv.exe"]
+    home, local, name = Path.home(), os.environ.get("LOCALAPPDATA", ""), "uv" if IS_MAC else "uv.exe"
+    places = [shutil.which("uv") or "", home / ".local" / "bin" / name, home / ".cargo" / "bin" / name]
+    places += [Path("/opt/homebrew/bin/uv"), Path("/usr/local/bin/uv")] if IS_MAC else []
     places += [Path(local) / "Microsoft" / "WinGet" / "Links" / "uv.exe"] if local else []
     found = [Path(place) for place in places if place and Path(place).is_absolute() and Path(place).is_file()]
     # The Codex app lets its own sandbox write in all of AppData, where uv lives and where it installs Freefall. Where
     # that sandbox can change Freefall itself, turning uv down because of it would protect nothing.
-    sandbox_is_in_already = not trust_win.safe_owner(Path(sys.prefix))
+    sandbox_is_in_already = not trust.safe_owner(Path(sys.prefix))
     for uv in found:
         real = uv.resolve()
         places_to_check = {uv.parent, real, real.parent}
-        safe = all(trust_win.safe_owner(p, allow_capabilities=sandbox_is_in_already) for p in places_to_check)
-        if safe and real.suffix.lower() == ".exe":
+        safe = all(trust.safe_owner(p, allow_capabilities=sandbox_is_in_already) for p in places_to_check)
+        if safe and real.suffix.lower() == Path(name).suffix:
             return str(uv)
     if found:
         raise UpdateError(f"uv at {found[0]} can be changed by another account, so Freefall will not run it.")
@@ -209,8 +214,9 @@ def _run(command: tuple[str, ...], env: dict[str, str], limit_s: float, stop: th
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.STDOUT,
-            creationflags=brainproc.CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY,
+            **brainproc.in_background(out_of_the_way=True),
         )
+        brainproc.step_back(process)
         deadline = time.monotonic() + limit_s
         while process.poll() is None and time.monotonic() < deadline and not stop.is_set():
             time.sleep(POLL_S)
@@ -231,7 +237,9 @@ def _try_out(python: Path, version: str, stop: threading.Event) -> None:
     try:
         said = _run(command, brainproc.without_secrets(dict(os.environ)), TEST_LIMIT_S, stop)
     except (UpdateError, OSError) as exc:
-        raise UpdateError(f"Version {version} does not run on this PC ({exc}). Freefall stays as it is.") from exc
+        raise UpdateError(
+            f"Version {version} does not run on this {COMPUTER} ({exc}). Freefall stays as it is."
+        ) from exc
     if f"{PACKAGE} {version} {selftest.PASSED}" not in said:
         raise UpdateError(f"What came with version {version} is another version. Freefall stays as it is.")
 
@@ -257,7 +265,7 @@ def fetch(version: str, stop: threading.Event) -> None:
         _run(install_command(uv, version), env, FETCH_LIMIT_S, stop)
     except (UpdateError, OSError) as exc:
         raise UpdateError(f"Version {version} could not be downloaded ({exc}). Freefall stays as it is.") from exc
-    _try_out(stage / PACKAGE / "Scripts" / "python.exe", version, stop)
+    _try_out(update_helper.python_in(stage / PACKAGE), version, stop)
     write_json(folder() / update_helper.FETCHED, {"version": version, "folder": str(stage)})
 
 
@@ -290,7 +298,7 @@ def make_job(version: str, install: Install) -> Job:
 
 def hand_over(version: str, install: Install) -> subprocess.Popen:
     """Start the helper. It changes nothing before `go`, and goes away when this Freefall closes without that."""
-    if not program().is_file():
+    if not program().exists():
         raise UpdateError(f"There is no {program()} to start again. Quit Freefall and start it the way you did before.")
     folder().mkdir(parents=True, exist_ok=True)
     helper = folder() / Path(update_helper.__file__).name
@@ -303,7 +311,7 @@ def hand_over(version: str, install: Install) -> subprocess.Popen:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            creationflags=brainproc.CREATE_NO_WINDOW,
+            **brainproc.in_background(),
         )
     except OSError as exc:
         raise UpdateError(f"The update could not start: {exc.strerror or exc}. Freefall stays as it is.") from exc

@@ -11,8 +11,7 @@ from freefall_win.ui.hud import MAX_BODY_CHARS, Hud, hide_delay_ms
 def card(qapp, screen, monkeypatch):
     """A status card plus the list of click-through settings it asked Windows for."""
     passes_clicks = []
-    monkeypatch.setattr(hud_module.win32, "IS_WINDOWS", True)
-    monkeypatch.setattr(hud_module.win32, "set_click_through", lambda _hwnd, on: passes_clicks.append(on))
+    monkeypatch.setattr(hud_module.desk, "set_click_through", lambda _hwnd, on: passes_clicks.append(on))
     card = Hud()
     card.set_screen(screen)
     answers = []

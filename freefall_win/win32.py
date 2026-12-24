@@ -1,10 +1,11 @@
-"""The few Win32 calls the interface needs. ctypes only."""
+"""The few Win32 calls the interface needs. ctypes only. mac.py has the same ones for a Mac."""
 
 from __future__ import annotations
 
 import ctypes
 import os
 import sys
+from collections.abc import Callable
 from ctypes import wintypes
 
 WM_HOTKEY = 0x0312
@@ -26,6 +27,7 @@ MODIFIERS = {"ctrl": MOD_CONTROL, "control": MOD_CONTROL, "alt": MOD_ALT, "shift
 NAMED_KEYS = {"space": 0x20, "enter": 0x0D, "return": 0x0D, "tab": 0x09, "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73}
 
 IS_WINDOWS = sys.platform == "win32"
+IN_PIXELS = True  # a position on the desktop is in pixels, whatever the display's scaling
 _user32 = ctypes.WinDLL("user32", use_last_error=True) if IS_WINDOWS else None
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True) if IS_WINDOWS else None
 HWND_TOPMOST = -1
@@ -72,6 +74,20 @@ if IS_WINDOWS:
     _user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
 
 
+def start_up() -> None:
+    """Nothing to do on Windows."""
+
+
+def speech_threads() -> int:
+    """Measured on a 20-thread laptop: 8 is about a fifth faster than upstream's 4, and more is slower."""
+    return 8
+
+
+def not_allowed(_acting: bool) -> str:
+    """Windows lets every program see the screen and use the mouse."""
+    return ""
+
+
 def parse_hotkey(text: str) -> tuple[int, int]:
     """("ctrl+space") -> (modifier flags, virtual key). Raises ValueError on an unknown key."""
     parts = [p.strip().lower() for p in text.split("+") if p.strip()]
@@ -95,6 +111,10 @@ def is_in_the_way(modifiers: int, key: int) -> bool:
     in every program, so the others would not get them any more. Space needs Ctrl, Alt or Win. Anything else needs two."""
     held = [flag for flag in (MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN) if modifiers & flag]
     return held in ([], [MOD_SHIFT]) or (key != NAMED_KEYS["space"] and len(held) < 2)
+
+
+def on_hotkey(_call: Callable[[], None]) -> None:
+    """Windows posts a message instead (ui/hotkey.py)."""
 
 
 def register_hotkey(hotkey_id: int, modifiers: int, key: int) -> bool:

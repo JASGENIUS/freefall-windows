@@ -251,7 +251,7 @@ def test_the_hold_is_shorter_than_the_brain_waits_for_a_line():
 
 # ------------------------------------------------------------------ found in review
 def test_clicking_allow_is_an_answer_and_not_the_user_stepping_in(monkeypatch):
-    monkeypatch.setattr(session_module.win32, "meant_for_us", lambda kind: kind == "mouse_down")
+    monkeypatch.setattr(session_module.desk, "meant_for_us", lambda kind: kind == "mouse_down")
 
     async def script(brain, ws):
         frame = FakeCapturer.made[0].emit()
@@ -354,7 +354,7 @@ def test_typing_with_no_request_running_pauses_nothing():
 
 def test_a_button_the_user_still_holds_keeps_it_paused(monkeypatch):
     holding = [True]
-    monkeypatch.setattr(session_module.win32, "holds_input", lambda: holding[0])
+    monkeypatch.setattr(session_module.desk, "holds_input", lambda: holding[0])
 
     async def script(brain, ws):
         frame, executor = FakeCapturer.made[0].emit(), FakeExecutor.made[0]

@@ -6,7 +6,9 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QKeyEvent
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
-from .. import protocol, settings, win32
+from .. import protocol, settings
+from ..system import desk
+from ..words import NOTES_APP
 from . import theme
 from .widgets import FloatingPanel
 
@@ -16,7 +18,7 @@ MAX_REQUEST_CHARS = 2000
 
 def spoken_example(wake_word: str) -> str:
     """How a spoken request starts, for the hints."""
-    return f"{wake_word.title()}, open Notepad" if wake_word else "Open Notepad"
+    return f"{wake_word.title()}, open {NOTES_APP}" if wake_word else f"Open {NOTES_APP}"
 
 
 class PromptBar(FloatingPanel):
@@ -87,14 +89,12 @@ class PromptBar(FloatingPanel):
         self.field.setToolTip(f"{what} Enter to send, Esc to close, {talk}.")
 
     def open(self, screen_rect) -> None:
-        if win32.IS_WINDOWS:
-            self._previous_window = win32.foreground_window()
+        self._previous_window = desk.foreground_window()
         self.field.clear()
         self.place(screen_rect)
         self.show()
         self.raise_()
-        if win32.IS_WINDOWS:
-            win32.take_foreground(int(self.winId()))
+        desk.take_foreground(int(self.winId()))
         self.activateWindow()
         self.field.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
@@ -103,8 +103,7 @@ class PromptBar(FloatingPanel):
         if not self.isVisible():
             return
         self.hide()
-        if win32.IS_WINDOWS:
-            win32.restore_foreground(self._previous_window)
+        desk.restore_foreground(self._previous_window)
 
     def _submit(self) -> None:
         text = self.field.text().strip()
