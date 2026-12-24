@@ -119,7 +119,7 @@ What you send includes pictures of your screen. Google and NVIDIA both ask you n
 
 Freefall keeps the key in Windows Credential Manager. It isn't written to the settings or the logs, and only the service it belongs to gets it. If there is no saved key, Freefall can use one from a Windows variable such as `GEMINI_API_KEY`, but only after you pick that service. If you have pointed Freefall's brain at another address with a variable such as `FREEFALL_OPENAI_BASE_URL`, the key and the pictures go to that address.
 
-**Models.** Once there is a key, the settings list the models of the service, straight from the service, and you can search them. A model has to see pictures to be of use. OpenRouter, Vercel, Anthropic and DeepSeek say which ones do, and only those are listed. Gemini, OpenAI and NVIDIA don't say, so there you may pick one that can't. A model that isn't listed can be typed into the search field.
+**Models.** Once there is a key, the settings list the models of the service, straight from the service, and you can search them. A model has to see pictures to be of use. OpenRouter, Vercel, Anthropic and DeepSeek say which ones do, and only those are listed. Gemini, OpenAI and NVIDIA don't say, so there you may pick one that can't. Freefall tells you when that happens. Six NVIDIA models that can't see pictures or are no longer there are left out. A model that isn't listed can be typed into the search field.
 
 Opening the page of a service asks it for its list, if you gave Freefall a key for it. OpenRouter, NVIDIA and Vercel show theirs to anyone and don't get the key for it. If you have given a service another address, nothing is asked, and you type the name of the model.
 

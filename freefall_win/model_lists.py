@@ -33,6 +33,19 @@ OTHER_WORK = re.compile(
     re.IGNORECASE,
 )
 
+# NVIDIA lists these too, without a word about it. Each was asked with a picture on 2026-12-23: the first three
+# cannot see one, the others are gone (404). Whoever wants one anyway can type its name.
+NVIDIA_USELESS = frozenset(
+    {
+        "nvidia/nemotron-3-ultra-550b-a55b",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "poolside/laguna-xs-2.1",
+        "google/gemma-3-12b-it",
+        "google/gemma-3-4b-it",
+        "nvidia/cosmos-reason2-8b",
+    }
+)
+
 
 @dataclass(frozen=True)
 class Model:
@@ -75,6 +88,10 @@ def _named(entry: dict[str, Any]) -> Model | None:
     return None if OTHER_WORK.search(name) else Model(name, name, sees=None)
 
 
+def _nvidia(entry: dict[str, Any]) -> Model | None:
+    return None if entry["id"] in NVIDIA_USELESS else _named(entry)
+
+
 def _gemini(entry: dict[str, Any]) -> Model | None:
     name = str(entry["name"]).removeprefix("models/")
     if "generateContent" not in entry.get("supportedGenerationMethods", ()) or OTHER_WORK.search(name):
@@ -104,7 +121,7 @@ SOURCES = {
         "x-goog-api-key",
         entries="models",
     ),
-    "nvidia": _Source("https://integrate.api.nvidia.com/v1/models", _named),
+    "nvidia": _Source("https://integrate.api.nvidia.com/v1/models", _nvidia),
     "openai": _Source("https://api.openai.com/v1/models", _named, "authorization", "Bearer "),
     "anthropic": _Source(
         "https://api.anthropic.com/v1/models?limit=1000",

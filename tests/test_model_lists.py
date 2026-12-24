@@ -34,7 +34,15 @@ ANSWERS = {
             {"name": "models/some-image-1", "supportedGenerationMethods": ["generateContent"]},
         ]
     },
-    "nvidia": {"data": [{"id": "sees"}, {"id": "nvidia/embed-qa-4"}, {"id": "nvidia/nvclip"}]},
+    "nvidia": {
+        "data": [
+            {"id": "sees"},
+            {"id": "nvidia/embed-qa-4"},
+            {"id": "nvidia/nvclip"},
+            {"id": "nvidia/nemotron-3-ultra-550b-a55b"},  # cannot see pictures
+            {"id": "google/gemma-3-12b-it"},  # still listed, no longer there
+        ]
+    },
     "openai": {"data": [{"id": "sees"}, {"id": "whisper-1"}, {"id": "gpt-6-realtime"}, {"id": "tts-1"}]},
     "anthropic": {
         "data": [

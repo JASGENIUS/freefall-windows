@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from types import ModuleType
 from typing import Any
 
+import httpx
 from freefall import commands, config
 from freefall import providers as registry
 from freefall.brain import loop
@@ -28,10 +29,16 @@ ON_THE_GRID = re.compile(r"nemotron-3\.5-super-vl|minimax-m3|qwen4|gemma-[34]|de
 # This one answers without thinking first when asked to. The rest think, out of the same allowance as the answer.
 NO_THINKING = re.compile(r"nemotron-3\.5-super-vl")
 THINKING_ROOM = 2048
+# NVIDIA keeps a request waiting for as long as a model is full. The brain would wait a minute, ask once more and then
+# run into its time limit, which says nothing about the cause.
+SILENT_S = 30.0
 
 KEY_ADVICE = "Check the key in Freefall's settings. They are in the tray menu."
 MODEL_ADVICE = " Pick another model in Freefall's settings. They are in the tray menu."
+BLIND_ADVICE = "This model can't see pictures, so it can't use the screen." + MODEL_ADVICE
+BUSY_ADVICE = "This model is too busy to answer right now. Try again later or pick another one in Freefall's settings."
 REFUSED_KEY = re.compile(r"api[ _-]?key", re.IGNORECASE)
+BLIND = re.compile(r"multimodal processing is not enabled", re.IGNORECASE)  # how NVIDIA says it, with status 200
 
 OPEN, CLOSE = "<think>", "</think>"
 THOUGHT_BEFORE = re.compile(r".*</think(?:ing)?>", re.IGNORECASE | re.DOTALL)
@@ -72,6 +79,10 @@ class WithoutThoughts:
         return "" if self._thinking else held
 
 
+class TooBusy(ProviderError):
+    """The service took the request and then sent nothing."""
+
+
 class NvidiaProvider(openai_compatible.OpenAICompatibleProvider):
     """NVIDIA's hosted models. NVIDIA refuses fields a model does not know, so only what all of them take is sent."""
 
@@ -100,7 +111,7 @@ class NvidiaProvider(openai_compatible.OpenAICompatibleProvider):
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
     ) -> AsyncIterator[str]:
-        pieces = super().stream(messages, images=images, tools=tools, max_tokens=max_tokens)
+        pieces = self._in_time(super().stream(messages, images=images, tools=tools, max_tokens=max_tokens))
         if NO_THINKING.search(self.model) is None:  # a thought is only known to be one once it has ended
             yield without_thoughts("".join([text async for text in pieces]))
             return
@@ -110,6 +121,19 @@ class NvidiaProvider(openai_compatible.OpenAICompatibleProvider):
                 yield shown
         if last := reply.rest():
             yield last
+
+    async def _in_time(self, pieces: AsyncIterator[str]) -> AsyncIterator[str]:
+        """The pieces, unless NVIDIA goes silent. Another address keeps the time upstream gives it."""
+        if self.base_url == BASE_URL:
+            _http.client(self.base_url).timeout = httpx.Timeout(connect=10.0, read=SILENT_S, write=30.0, pool=10.0)
+        silent = False
+        try:
+            async for text in pieces:
+                yield text
+        except httpx.ReadTimeout:
+            silent = True
+        if silent:  # raised out here: with the timeout as its cause, the brain would take it for a blip and ask again
+            raise TooBusy(f"{VENDOR} sent nothing for a long time")
 
 
 def create(model: str, settings: config.Config) -> NvidiaProvider:
@@ -129,6 +153,10 @@ def _next_step(upstream: Callable[[BaseException], str | None]) -> Callable[[Bas
         # Google answers a wrong key with 400, not 401.
         if status in (401, 403) or (status == 400 and REFUSED_KEY.search(str(exc))):
             return KEY_ADVICE
+        if BLIND.search(str(exc)):
+            return BLIND_ADVICE
+        if isinstance(exc, TooBusy):
+            return BUSY_ADVICE
         return upstream(exc)
 
     return next_step

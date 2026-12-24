@@ -2,11 +2,12 @@
 
 import asyncio
 
+import httpx
 import pytest
 from freefall import commands
-from freefall.config import Config
+from freefall.config import Config, load_config
 from freefall.providers import _http, get_provider, openai_compatible
-from freefall.providers.base import Frame, Message, ProviderError
+from freefall.providers.base import Frame, Message, ProviderError, blip_delay
 
 from freefall_win import api_brain
 
@@ -87,6 +88,18 @@ def test_advice_names_this_apps_menu(nvidia):
     assert "settings" in _http.model_not_found_hint("nvidia:m")
 
 
+def test_a_model_that_cannot_see_is_explained_in_plain_words(nvidia):
+    # What NVIDIA really answers, with status 200 and in the middle of the stream.
+    blind = ProviderError(
+        "nvidia error: Received multimodal data but multimodal processing is not enabled. Use --enable-multimodal "
+        "flag to enable multimodal processing."
+    )
+
+    advice = api_brain.loop.next_step(blind)
+
+    assert advice.startswith("This model can't see pictures") and "settings" in advice
+
+
 @pytest.mark.parametrize(
     "reply",
     [
@@ -107,3 +120,40 @@ def test_a_model_that_thinks_is_heard_out_before_anything_is_done(nvidia, monkey
         return [text async for text in nvidia(MINIMAX).stream(ASKED)]
 
     assert "".join(asyncio.run(heard())) == "click 500 500\n"
+
+
+@pytest.mark.parametrize("model", [SUPER, MINIMAX])
+def test_a_model_that_stays_silent_is_not_waited_for_twice(nvidia, monkeypatch, model):
+    waits = []
+
+    async def stream(self, _messages, **_options):
+        waits.append(_http.client(self.base_url).timeout.read)
+        raise httpx.ReadTimeout("nothing came")
+        yield
+
+    monkeypatch.setattr(openai_compatible.OpenAICompatibleProvider, "stream", stream)
+
+    async def heard():
+        return [text async for text in nvidia(model).stream(ASKED)]
+
+    with pytest.raises(ProviderError) as failed:
+        asyncio.run(heard())
+    assert waits == [api_brain.SILENT_S]
+    assert blip_delay(failed.value) is None  # the brain would ask once more
+    assert "too busy" in api_brain.loop.next_step(failed.value)
+
+
+def test_another_address_keeps_its_own_patience(nvidia, monkeypatch):
+    monkeypatch.setenv("FREEFALL_NVIDIA_BASE_URL", "http://127.0.0.1:9/v1")  # a NIM on this PC may need minutes
+    waits = []
+
+    async def stream(self, _messages, **_options):
+        waits.append(_http.client(self.base_url).timeout.read)
+        yield "wait 1"
+
+    monkeypatch.setattr(openai_compatible.OpenAICompatibleProvider, "stream", stream)
+
+    async def heard():
+        return [text async for text in get_provider(f"nvidia:{SUPER}", load_config()).stream(ASKED)]
+
+    assert asyncio.run(heard()) == ["wait 1"] and waits == [_http.LOCAL_TIMEOUT.read]
