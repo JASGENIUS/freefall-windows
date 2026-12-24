@@ -1,0 +1,26 @@
+# Work in progress on the Mac version. Runs only on the branch "mac" and releases nothing.
+name: mac
+on:
+  push:
+    branches: [mac]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - name: Facts
+        run: |
+          uv venv --python 3.12 probe-env
+          uv pip install --python probe-env/bin/python --only-binary :all: --no-binary freefall \
+            "freefall @ https://github.com/walidboulanouar/freefall/archive/67d375713405aab12cea4bc5eadab121d822af71.zip" \
+            onnx-asr==0.13.0 onnxruntime==1.24.4 numpy==2.5.5
+          probe-env/bin/python -u probe/probe.py parakeet:v3 whisper:small whisper:turbo
