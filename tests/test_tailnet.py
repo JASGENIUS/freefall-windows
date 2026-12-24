@@ -2,11 +2,13 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from freefall_win import tailnet
 from freefall_win.tailnet import Me, Share, TailnetProblem
+from freefall_win.words import COMPUTER, IS_MAC
 
 STATUS = {
     "BackendState": "Running",
@@ -49,7 +51,7 @@ def test_what_is_missing_is_said_with_the_page_that_helps(answers, changed, says
 
 
 def test_without_tailscale_the_user_hears_where_to_get_it():
-    with pytest.raises(TailnetProblem, match="not on this PC") as problem:
+    with pytest.raises(TailnetProblem, match=f"not on this {COMPUTER}") as problem:
         tailnet.me()
     assert problem.value.page == tailnet.DOWNLOAD
 
@@ -85,8 +87,8 @@ def tailscale(monkeypatch):
 
     def play(program: str) -> list:
         def start(argv, **options):
-            if argv[0] != "tailscale.exe":
-                return popen(argv, **options)  # Windows' own taskkill
+            if "tailscale.exe" not in argv:
+                return popen(argv, **options)  # what ends a program, such as taskkill
             started.append((argv, options["env"], popen([sys.executable, "-u", "-c", program], **options)))
             return started[-1][2]
 
@@ -109,7 +111,8 @@ def test_the_address_is_there_until_it_is_closed(tailscale, monkeypatch):
     share.close()
 
     argv, environment, process = started[0]
-    assert argv == ["tailscale.exe", "serve", "--https=8720", "http://127.0.0.1:5555"]
+    assert argv[-4:] == ["tailscale.exe", "serve", "--https=8720", "http://127.0.0.1:5555"]
+    assert [Path(word).name for word in argv[:-4]][2:] == (["leash.py"] if IS_MAC else [])
     assert share.url == "https://my-pc.example.ts.net:8720" and "GEMINI_API_KEY" not in environment
     assert was_open and not share.open and process.poll() is not None
 

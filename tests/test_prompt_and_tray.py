@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QSystemTrayIcon
 
-from freefall_win import __version__, protocol, settings
+from freefall_win import __version__, protocol, settings, words
 from freefall_win.ui import prompt_bar as prompt_module
 from freefall_win.ui.prompt_bar import PromptBar
 from freefall_win.ui.tray import Tray
@@ -129,7 +129,8 @@ def test_menu_choices_and_a_click_on_the_icon_are_reported(tray):
     tray._on_activated(QSystemTrayIcon.ActivationReason.Trigger)
     tray._on_activated(QSystemTrayIcon.ActivationReason.Context)
 
-    assert seen == [("planner", "claude"), ("mode", "drive"), ("display", 1), ("stop", None), ("ask", None)]
+    clicked = [] if words.IS_MAC else [("ask", None)]  # on a Mac a click opens the menu
+    assert seen == [("planner", "claude"), ("mode", "drive"), ("display", 1), ("stop", None), *clicked]
 
 
 def test_the_tray_shows_and_reports_whether_freefall_asks_before_risky_steps(tray):
@@ -163,7 +164,7 @@ def test_while_always_listening_the_bar_says_how_to_speak_a_request(bar):
     no_wake_word = prompt.field.placeholderText()
 
     assert spoken == 'Type, or say "Freefall ..."' and no_wake_word == "Type, or just say it"
-    assert 'say "Open Notepad"' in prompt.field.toolTip()
+    assert f'say "Open {words.NOTES_APP}"' in prompt.field.toolTip()
     prompt.show_settings(settings.Settings())
     assert prompt.field.placeholderText() == prompt_module.PLACEHOLDER
 

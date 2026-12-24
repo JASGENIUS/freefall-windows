@@ -1,4 +1,5 @@
 import pytest
+from systems import on_windows
 
 from freefall_win import protocol, settings
 
@@ -79,6 +80,7 @@ def test_anything_else_as_a_model_name_falls_back_to_the_default(name):
     assert settings.from_mapping({"claude_model": name}).claude_model == settings.DEFAULT_CLAUDE_MODEL
 
 
+@on_windows
 def test_logs_go_to_the_local_folder_not_the_roaming_one(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))

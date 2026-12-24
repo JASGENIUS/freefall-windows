@@ -226,7 +226,7 @@ def test_a_planner_that_was_never_agreed_to_gets_nothing_from_a_phone(phone, wor
 
     ctl.phoned.emit(SOUND, SPEECH)
 
-    assert ctl.texts == [] and world.asked == [] and "first request on the PC" in on_phone(ctl)["text"]
+    assert ctl.texts == [] and world.asked == [] and on_phone(ctl)["text"] == phone_control.FIRST_REQUEST
 
 
 def test_too_short_a_sentence_and_a_missing_speech_model_are_said_on_the_phone(phone, monkeypatch):

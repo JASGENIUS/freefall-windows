@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -62,11 +63,12 @@ WINDOWS_NOTES = """Windows notes:
 - To open an app: press win, wait 400, type its name, wait 500, press return. win is pressed alone, never in a shortcut.
 - ctrl+l focuses a browser address bar, ctrl+t opens a tab, alt+tab switches apps, win+e opens File Explorer."""
 MAC_NOTES = """Mac notes:
-- To open an app: press cmd+space, wait 400, type its name, wait 500, press return.
+- open "Name" opens an app or a folder, or switches to an app, and waits until it is in front: open "Safari", open "Downloads". open "https://..." opens a page in the browser. Only when it says open_not_found: press cmd+space, wait 400, type the name, wait 500, press return.
 - Shortcuts use cmd where Windows uses ctrl: cmd+c copies, cmd+v pastes, cmd+z undoes, cmd+a selects all, cmd+s saves.
-- cmd+l focuses a browser address bar, cmd+t opens a tab, cmd+n opens a window, cmd+w closes one, cmd+tab switches apps, cmd+q quits the app in front.
+- cmd+l focuses a browser address bar, cmd+t opens a tab, cmd+n opens a window, cmd+w closes one, cmd+q quits the app in front.
 - The menus of the app in front are at the top of the screen, not in its window. A red dot at a window's top left closes the window; its app stays open.
-- An app can be open without a window. cmd+n makes one."""
+- An app can be open without a window. cmd+n makes one.
+- copy X Y W H puts that part of the screen on the clipboard as a picture. cmd+v pastes it."""
 
 SYSTEM_PROMPT = f"""You are Freefall, an agent that operates the user's {"Mac" if IS_MAC else "Windows computer"} through the freefall tools.
 
@@ -116,7 +118,7 @@ double X Y
 drag X1 Y1 X2 Y2
 scroll X Y DX DY          (DY > 0 scrolls down by about DY pixels)
 type "text"               (types into the focused field; \\n for a new line)
-press KEY[+KEY]           (press {"cmd+l, press return, press cmd+tab" if IS_MAC else "ctrl+l, press return, press alt+tab"})
+press KEY[+KEY]           (press {"cmd+l, press return, press cmd+n" if IS_MAC else "ctrl+l, press return, press alt+tab"})
 hold KEY | release KEY    (any key, for as long as the lines in between take; release what you hold)
 hold mouse | release mouse (the left button, where the pointer is)
 wait MS                   (at most 10000; from 1000 up it ends by itself soon after the screen has changed and come to rest)
@@ -160,6 +162,17 @@ def _wider(path: str | None) -> str:
     return os.pathsep.join([*filter(None, [path]), *(str(home / place) for place in MAC_PLACES)])
 
 
+def _node_for(claude: Path) -> Path | None:
+    """The Node that runs this Claude Code, when it is npm's script and not a program."""
+    try:
+        with claude.open("rb") as file:
+            first = file.readline(200)
+    except OSError:
+        return None
+    found = shutil.which("node", path=_wider(os.environ.get("PATH"))) if re.match(rb"#!.*\bnode\b", first) else None
+    return Path(found) if found else None
+
+
 def claude_problem(claude: str) -> str | None:
     """Why this Claude Code program will not be run, or None. It and its folder, and
     where a link leads, must be changeable only by this user or the system."""
@@ -170,7 +183,10 @@ def claude_problem(claude: str) -> str | None:
         real = program.resolve(strict=True)
     except (OSError, RuntimeError):
         return f"Claude Code at {program} could not be read."
-    if all(trust.safe_owner(place) for place in {program, program.parent, real, real.parent}):
+    places = {program, program.parent, real, real.parent}
+    if IS_MAC and (node := _node_for(real)):
+        places |= {node, node.parent, node.resolve(), node.resolve().parent}
+    if all(trust.safe_owner(place) for place in places):
         return None
     return f"Claude Code at {program} can be changed by another account or app, so Freefall will not run it."
 

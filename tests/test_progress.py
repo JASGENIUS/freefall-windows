@@ -12,6 +12,8 @@ from freefall_win.progress import LOOK, Progress, step_words
         ("press ctrl+shift+t", "Pressing Ctrl+Shift+T"),
         ("hold right", "Holding Right"),
         ("wait 5000", "Waiting for the screen"),
+        ('open "Google Chrome"', "Opening Google Chrome"),
+        ('open "https://example.com/?q=private"', "Opening a page"),
         ("wait 300", ""),  # over before it can be read
         (LOOK, "Looking at the screen"),
         ("release right", ""),

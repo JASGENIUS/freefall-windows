@@ -1,6 +1,6 @@
 # For AI agents
 
-The first part is for an agent asked to install Freefall for Windows on somebody's PC. The second is for an agent working on this code.
+The first part is for an agent asked to install Freefall on somebody's Windows PC, and [on a Mac](#install-it-on-a-mac). The last is for an agent working on this code.
 
 ## Install it for someone
 
@@ -143,6 +143,31 @@ Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Freefall for Win
 
 Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech models (`%USERPROFILE%\.freefall\models`) stay. Ask before deleting them.
 
+## Install it on a Mac
+
+What to ask the user before you do it, and what to leave to them, is the same as at the top of this page. Leave them the permissions too: macOS asks for them, and nobody else may say yes. Don't change macOS' permission files, and don't use `sudo` for any of this.
+
+1. `sw_vers -productVersion` must say 14 or higher, and `uname -m` must say `arm64`. An Intel Mac can't run it.
+2. If `uv` is missing: `curl -LsSf https://astral.sh/uv/install.sh | sh`. It goes to `~/.local/bin`, which a shell that was already open may not know yet.
+3. Something to plan with. `env -u ANTHROPIC_API_KEY claude auth status` must say `loggedIn` true and `authMethod` `claude.ai`, or `codex login status` that it is logged in using ChatGPT. If not, the user signs in themselves, or uses an API key: they add it later, in Freefall's own settings. `--key` doesn't work on a Mac.
+4. Install and set up:
+
+   ```sh
+   ~/.local/bin/uv tool install --managed-python --python 3.13 "freefall-win @ https://github.com/JASGENIUS/freefall-windows/archive/refs/heads/main.zip"
+   ~/.local/bin/freefall-win-setup --check
+   ```
+
+   `--check` changes nothing and names the speech models. Ask which one they want: `parakeet:v3` (670 MB), `whisper:small` (250 MB), or `none` for typing only. Then:
+
+   ```sh
+   ~/.local/bin/freefall-win-setup --speech parakeet:v3
+   ```
+
+   It ends with `Done.` and makes `~/Applications/Freefall for Mac.app`. `codesign --verify --strict ~/Applications/"Freefall for Mac.app"` says nothing when that is in order.
+5. Hand it over. Tell the user to open **Freefall for Mac** from the Applications folder in their own user folder, and to press **Allow** for each line on the page that opens. After Screen Recording, macOS closes Freefall once: they open it again. It lives in the menu bar at the top of the screen. The rest is as in step 7 for Windows.
+
+The logs are in `~/Library/Logs/Freefall for Mac`. To remove it, after the user has quit it: `~/.local/bin/uv tool uninstall freefall-win`, and the app goes in the Trash.
+
 ## Work on the code
 
 - Set up with `uv sync --python 3.13`. Before you call something done, run `uv run pytest -q`, `uv run ruff check .` and `uv run ruff format --check .`
@@ -151,7 +176,7 @@ Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech mod
 - `README.md` says what each file does. Keep files under 800 lines.
 - `scripts/smoke_pause.py`, `scripts/smoke_steer.py` and `scripts/smoke_api.py` run against the real brain and touch nothing. `scripts/smoke_drive.py` moves the user's mouse: ask first.
 - What the user said or typed goes in `transcript.log`, and only when they turned that on. It never goes in `app.log`.
-- An API key lives in Windows Credential Manager and in the environment of the one brain that needs it. It never goes in the settings, a log, a command line or a message. Tests use made-up keys: `credentials` in `tests/conftest.py` stands in for the real store.
+- An API key lives in Windows Credential Manager, or a Mac's keychain, and in the environment of the one brain that needs it. It never goes in the settings, a log, a command line or a message. Tests use made-up keys: `credentials` in `tests/conftest.py` stands in for the real store.
 - The same goes for the key in the phone's code. Whoever passes `phone_server.py` can use the PC, so a change there needs a test that shows who is kept out. No test runs Tailscale: `no_tailscale` in `tests/conftest.py` sees to that.
 - Freefall refuses to use a Claude plan as its built-in planner. Leave that refusal in place. Claude Code drives Freefall through its MCP tools instead.
 - Raise `__version__` in `freefall_win/__init__.py` with every change to the app. A push to `main` that passes the tests becomes a release, and every installed Freefall changes over to it within about an hour, with nobody in between. `scripts/check_version.py` says whether the version has to go up.
@@ -163,4 +188,6 @@ Settings (`%APPDATA%\Freefall`), logs (`%LOCALAPPDATA%\Freefall`) and speech mod
   - The repository and its account keep their names. Whoever takes over an old name on GitHub could send updates to every copy.
 - `pyproject.toml` pins every package that an install brings in, because installed copies don't see `uv.lock`. After changing a dependency, take the versions from `uv export --no-dev --no-hashes`. A test fails when one is missing or different.
 - `update_helper.py` runs by itself, outside the install, so it may import nothing but the standard library. Its tests, and those of `updates.py`, never run uv, reach GitHub or start the app.
-- Don't install `onnxruntime` beside `onnxruntime-directml`. They overwrite each other.
+- Don't install `onnxruntime` beside `onnxruntime-directml`. They overwrite each other. Windows gets the second, a Mac the first.
+- What differs between Windows and a Mac goes in `win32.py` and `mac.py`, as a function with the same name in both. The rest of the code calls `desk.` and doesn't ask which system it is on. Names of things are in `words.py`.
+- macOS ties its permissions to the exact files of the app in `~/Applications`. A change to `launcher/launcher.c`, `freefall_win/mac_app/__init__.py` or the icon makes every Mac user allow everything again. After changing the launcher, run `uv tool run --from ziglang==0.17.1 --python 3.12 python scripts/build_launcher.py`; it works on any computer, and GitHub checks that the result matches.

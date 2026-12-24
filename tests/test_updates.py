@@ -15,6 +15,7 @@ import pytest
 import freefall_win
 from freefall_win import update_helper, updates
 from freefall_win.updates import INSTALLED, OTHER, SOURCE, Install, UpdateError
+from freefall_win.words import IS_MAC
 
 FIND_UV = updates.find_uv  # the real one: conftest.py takes it away
 GOES_ON = threading.Event()
@@ -173,7 +174,7 @@ def uv(monkeypatch, tmp_path):
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(updates.shutil, "which", lambda _name: None)
     monkeypatch.setattr(updates.trust, "safe_owner", lambda _path, **_options: True)
-    program = tmp_path / ".local" / "bin" / "uv.exe"
+    program = tmp_path / ".local" / "bin" / ("uv" if IS_MAC else "uv.exe")
     program.parent.mkdir(parents=True)
     program.write_bytes(b"")
     return program
@@ -239,7 +240,8 @@ def test_a_release_is_installed_beside_the_running_one_and_tried_out_there(runs)
 
     assert install[:3] == ("C:/uv.exe", "tool", "install") and install[-1] == updates.source_of("0.4.0")
     assert "--force" not in install and stage.parent == updates.folder() and stage.is_dir()
-    assert test[0] == str(stage / "freefall-win" / "Scripts" / "python.exe") and test[-1] == "freefall_win.selftest"
+    python = "bin/python" if IS_MAC else "Scripts/python.exe"
+    assert test[0] == str(stage / "freefall-win" / python) and test[-1] == "freefall_win.selftest"
     assert "MADE_UP_API_KEY" not in env and "MADE_UP_API_KEY" not in test_env
     assert updates.is_fetched("0.4.0") and not updates.is_fetched("0.4.1")
 

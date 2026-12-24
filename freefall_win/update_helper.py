@@ -59,6 +59,7 @@ HIDDEN: dict = {"start_new_session": True} if IS_MAC else {"creationflags": 0x08
 SYNCHRONIZE, PROCESS_TERMINATE, WAIT_OBJECT_0 = 0x0010_0000, 0x0001, 0
 RUN_ONCE = r"Software\Microsoft\Windows\CurrentVersion\RunOnce"
 RUN_ONCE_NAME = "FreefallUpdate"
+BROKEN = "-broken"  # the end of the name of an environment that must not be put back (launcher/launcher.c)
 RUN_ONCE_CHARS = 260  # Windows ignores a longer command
 
 log = logging.getLogger("freefall_update")
@@ -331,13 +332,13 @@ class Helper:
         """The old Freefall, back where it was. True when it is there."""
         if not self.before.is_dir():
             return self.folder.is_dir()  # it was never moved
-        broken = self.before.with_name(f"{self.before.name}-broken")
+        broken = self.before.with_name(self.before.name + BROKEN)
         try:  # moved, not deleted: that works at once, and as a whole or not at all
             if self.folder.exists():
                 move(self.folder, broken)
             move(self.before, self.folder)
         except OSError:
-            log.exception("the old Freefall could not be moved back; Windows tries again at the next sign-in")
+            log.exception("the old Freefall could not be moved back yet")
             return False
         for command in self.job.commands:
             kept = self.here / KEPT / Path(command).name
@@ -369,12 +370,12 @@ class Helper:
 
     def _set_aside(self, folder: Path) -> Path:
         """Move an environment nobody needs out of uv's folder. Returns where it is now."""
-        gone = self.here / f"{OLD}{folder.name.lstrip('.')}"
-        try:
-            folder.rename(gone)
-        except OSError:  # not there, on another drive, or held on to
-            return folder
-        return gone
+        beside = folder if folder.name.endswith(BROKEN) else folder.with_name(folder.name + BROKEN)
+        for gone in (self.here / f"{OLD}{folder.name.lstrip('.')}", beside):
+            with contextlib.suppress(OSError):  # not there, on another drive, or held on to
+                folder.rename(gone)
+                return gone
+        return folder
 
     def _drop(self, folder: Path) -> None:
         """Delete an environment nobody needs. Out of uv's folder first: files it shares with a Freefall that runs

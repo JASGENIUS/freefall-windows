@@ -11,11 +11,12 @@ def main() -> int:
     from freefall import cli
     from freefall.providers import chatgpt
 
-    from . import api_brain, codex_win
+    from . import api_brain, at_once, codex_win
 
     if sys.platform == "win32":
         codex_win.apply(chatgpt)
     api_brain.register()
+    at_once.register()
     return cli.main() or 0
 
 

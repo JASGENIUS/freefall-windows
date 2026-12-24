@@ -99,7 +99,7 @@ def test_switched_off_while_tailscale_is_still_busy_nobody_gets_in(link, monkeyp
 
     monkeypatch.setattr(tailnet, "Share", slow_share)
     monkeypatch.setattr(phone_link, "_knock", lambda _url: knocked.append(link._server.gate))
-    credentials["Freefall for Windows: phone"] = "o" * 43
+    credentials[phone_link.KEY_NAME] = "o" * 43
     link.open(0)
     assert busy.wait(10)
 

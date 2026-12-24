@@ -48,6 +48,17 @@ def remove(target: str) -> None:
             raise CredentialError(exc.strerror) from None
 
 
+def is_there(target: str) -> bool:
+    """Whether something is kept under this name. On a Mac this doesn't read it: macOS lets only the app that saved it
+    do so, and would ask the user when it is setup or the test of an update that wants to know."""
+    if not IS_MAC:
+        return bool(read(target))
+    import Security
+
+    status, _found = Security.SecItemCopyMatching(_named(target) | {Security.kSecReturnAttributes: True}, None)
+    return status == Security.errSecSuccess
+
+
 def read(target: str) -> str:
     """Empty when there is none, or when it cannot be read: either way there is nothing to use."""
     if IS_MAC:

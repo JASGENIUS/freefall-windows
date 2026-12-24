@@ -5,8 +5,9 @@ import test_controller
 from PySide6.QtWidgets import QInputDialog, QLabel, QLineEdit, QMessageBox
 from test_controller import ACCEPTED, FakeRunner, brains, card, make, say, wait_until
 
-from freefall_win import api_keys, events, model_lists, protocol, settings
+from freefall_win import api_keys, events, model_lists, protocol, settings, words
 from freefall_win.model_lists import Model
+from freefall_win.system import desk
 
 world = test_controller.world  # the fixture
 
@@ -54,7 +55,7 @@ def test_without_a_key_no_brain_starts_and_the_card_says_where_to_add_one(world,
     ctl._restart(new_brain=True)
     assert wait_until(lambda: card(ctl)[0] == "Problem")
 
-    assert "Gemini" in card(ctl)[1] and "settings" in card(ctl)[1] and "tray menu" in card(ctl)[1]
+    assert "Gemini" in card(ctl)[1] and "settings" in card(ctl)[1] and words.MENU in card(ctl)[1]
     assert started == [] and FakeRunner.made == []
 
 
@@ -342,7 +343,7 @@ def test_a_new_shortcut_works_at_once_and_one_that_is_taken_changes_nothing(worl
     taken = general.hotkey_note.text()
     general.hotkey_chosen.emit("ctrl+pgup")
 
-    assert changed == ("ctrl+alt+f", ord("F")) and ctl.settings.hotkey == "ctrl+alt+f"
+    assert changed == ("ctrl+alt+f", desk.parse_hotkey("ctrl+alt+f")[1]) and ctl.settings.hotkey == "ctrl+alt+f"
     assert "already uses Ctrl+Alt+G" in taken and general.hotkey_note.text().startswith("Use Space")
 
 

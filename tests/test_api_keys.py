@@ -5,6 +5,7 @@ import sys
 import uuid
 
 import pytest
+from systems import on_windows
 
 from freefall_win import api_keys, brainproc, report, settings
 from freefall_win.api_providers import API_PROVIDERS, is_model_name
@@ -58,6 +59,7 @@ def test_a_key_of_another_company_is_never_sent_to_this_one(monkeypatch):
     assert api_keys.source("openai") == ""
 
 
+@on_windows
 def test_windows_refusing_to_save_is_said_without_the_key(monkeypatch):
     import pywintypes
 

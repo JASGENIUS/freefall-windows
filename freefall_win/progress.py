@@ -10,6 +10,7 @@ from collections.abc import Sequence
 LOOK = "look"  # not a line of the planner's: it looks at the screen
 LONG_WAIT_MS = 1000
 MAX_KEYS_CHARS = 24
+MAX_NAME_CHARS = 30
 WORDS = {
     LOOK: "Looking at the screen",
     "click": "Clicking",
@@ -18,6 +19,7 @@ WORDS = {
     "scroll": "Scrolling",
     "type": "Typing",
     "move": "Pointing",
+    "copy": "Copying a picture",
 }
 
 
@@ -28,6 +30,9 @@ def step_words(line: str) -> str:
     if verb in ("press", "hold") and first:
         keys = "+".join(key.capitalize() for key in first.split("+"))[:MAX_KEYS_CHARS]
         return f"{'Pressing' if verb == 'press' else 'Holding'} {keys}"
+    if verb == "open":
+        name = rest.strip().strip('"')
+        return "Opening a page" if ":" in name or len(name) > MAX_NAME_CHARS else f"Opening {name}"
     if verb == "wait":
         return "Waiting for the screen" if first.isdecimal() and int(first) >= LONG_WAIT_MS else ""
     return WORDS.get(verb, "")

@@ -20,12 +20,17 @@ HERE = Path(__file__).parent
 OUT = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "live"
 SAID = Path("/tmp/freefall-live.txt")
 TYPED = "Hello from Freefall on a Mac"
+SPACE, RETURN, CTRL = 49, 36, 0x4_0000
 SERVICES = ("kTCCServiceScreenCapture", "kTCCServiceAccessibility", "kTCCServiceMicrophone", "kTCCServiceListenEvent")
+ASKS = ("UserNotificationCenter", "universalAccessAuthWarn", "CoreServicesUIAgent", "replayd", "SecurityAgent")
 problems: list[str] = []
 
 
 def run(*command: str, limit: float = 60) -> str:
-    done = subprocess.run(command, capture_output=True, text=True, timeout=limit, check=False)
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=limit, check=False)
+    except subprocess.TimeoutExpired:
+        return f"no answer in {limit:.0f} s"
     return (done.stdout + done.stderr).strip()
 
 
@@ -80,6 +85,7 @@ def prepare() -> None:
         accepted_planners=(settings.PLANNER_CLAUDE,),
         mode="drive",
         drive_consent=True,
+        confirmations=False,
         auto_update=False,
         transcript=True,
     )
@@ -106,36 +112,121 @@ def seconds_used(pid: int) -> float:
     return float(seconds or 0) + 60 * float(minutes.split(":")[-1] or 0)
 
 
-def ask(app: Path) -> int:
-    lines = ["press cmd+space", "wait 1000", 'type "TextEdit"', "wait 1500", "press return", "wait 4000"]
-    lines += ["press cmd+n", "wait 1500", f'type "{TYPED}"', "wait 500"]
+def opened(app: Path) -> int:
+    from freefall_win import settings, updates
+
     began = time.monotonic()
-    run("/usr/bin/open", "-n", "-a", str(app), "--args", "--ask", "lines: " + "; ".join(lines))
+    run("/usr/bin/open", "-n", "-a", str(app), "--args", "--ask", "a request from another program")
     pid = wait_for(lambda: pid_of(app)) or 0
-    check("the app opens", bool(pid))
+    up = wait_for(lambda: (updates.folder() / "running.json").is_file(), 60)
+    check("the app opens", bool(pid and up), f"{time.monotonic() - began:.1f} s")
+    time.sleep(3)
+    logged = settings.log_dir() / "transcript.log"
+    said = logged.read_text(encoding="utf-8") if logged.is_file() else ""
+    check("another program cannot give it a request", "another program" not in said)
+    return pid
+
+
+def ask(pid: int) -> None:
+    """Something a model has to plan. The stand-in answers with the lines in the request."""
+    shortcut(pid)
+    lines = ["press cmd+n", "wait 1500", f'type "{TYPED}"', "wait 500"]
+    began = time.monotonic()
+    type_text("lines: " + "; ".join(lines))
+    tap(RETURN)
     acted = wait_for(lambda: SAID.is_file() and "freefall_act" in SAID.read_text(), 90)
     check("a request gets through to the mouse and keyboard", bool(acted), f"{time.monotonic() - began:.1f} s")
     print(SAID.read_text() if SAID.is_file() else "nothing was asked")
     look("typed")
-    script = 'tell application "TextEdit" to get text of front document'
-    check("it typed into TextEdit", TYPED in (text := run("/usr/bin/osascript", "-e", script)), repr(text))
-    return pid
+    check("it typed into TextEdit", TYPED in (text := typed_in("TextEdit")), repr(text))
+    time.sleep(3)
 
 
-def press_shortcut(down: bool) -> None:
+def ask_something_simple(pid: int) -> None:
+    """No model is needed for this one."""
+    shortcut(pid)
+    type_text("open TextEdit")
+    began = time.monotonic()
+    tap(RETURN)
+    there = wait_for(lambda: in_front() == "TextEdit", 20)
+    took = time.monotonic() - began
+    check("a simple request is done without a model", bool(there) and not SAID.is_file(), f"{took:.2f} s, {in_front()}")
+    time.sleep(3)
+    look("opened")
+
+
+def in_front() -> str:
+    asn = run("/usr/bin/lsappinfo", "front")
+    return run("/usr/bin/lsappinfo", "info", "-only", "name", asn).rpartition("=")[2].strip('"')
+
+
+def typed_in(app: str) -> str:
+    """The text in that app's window, as macOS tells programs that may use the keyboard."""
+    import ApplicationServices as Access
+
+    found = run("/usr/bin/pgrep", "-x", app)
+    if not found:
+        return "it does not run"
+    _error, field = Access.AXUIElementCopyAttributeValue(
+        Access.AXUIElementCreateApplication(int(found.split()[0])), "AXFocusedUIElement", None
+    )
+    return str(Access.AXUIElementCopyAttributeValue(field, "AXValue", None)[1]) if field is not None else "no field"
+
+
+def let_it_see() -> None:
+    """macOS asks once more, and then about once a month, whether the app may go on seeing the screen."""
     import Quartz
 
-    event = Quartz.CGEventCreateKeyboardEvent(None, 49, down)
-    Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskControl)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+    def question() -> dict | None:
+        shown = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
+        for each in shown or ():
+            box = each["kCGWindowBounds"]
+            if each["kCGWindowOwnerName"] in ASKS and box["Width"] < 400 and box["Height"] > 200:
+                return box
+        return None
+
+    box = wait_for(question, 10)
+    look("first")
+    print("macOS asks whether the app may see the screen:", dict(box) if box else "no")
+    if box:
+        click(box["X"] + box["Width"] / 2, box["Y"] + 0.805 * box["Height"])
+        check("Allow is all macOS wants", bool(wait_for(lambda: question() is None, 5)))
+
+
+def click(x: float, y: float) -> None:
+    import Quartz
+
+    for kind in (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, kind, (x, y), 0))
+        time.sleep(0.1)
+
+
+def tap(key: int, flags: int = 0) -> None:
+    import Quartz
+
+    for down in (True, False):
+        event = Quartz.CGEventCreateKeyboardEvent(None, key, down)
+        Quartz.CGEventSetFlags(event, flags)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        time.sleep(0.05)
+
+
+def type_text(text: str) -> None:
+    import Quartz
+
+    for letter in text:
+        for down in (True, False):
+            event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+            Quartz.CGEventKeyboardSetUnicodeString(event, 1, letter)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        time.sleep(0.01)
 
 
 def shortcut(pid: int) -> None:
     before = windows_of(pid)
-    press_shortcut(True)
-    time.sleep(0.05)
-    press_shortcut(False)
-    opened = wait_for(lambda: len(windows_of(pid)) > len(before), 10)
+    tap(SPACE, CTRL)
+    opened = wait_for(lambda: windows_of(pid) != before, 10)
+    time.sleep(0.5)
     check("Ctrl+Space opens it from another program", bool(opened), windows_of(pid))
     look("prompt")
 
@@ -206,6 +297,12 @@ def keys() -> None:
     check("the keychain keeps a key and gives it up", kept == "made-up" and not credentials.read(target))
 
 
+def looks() -> None:
+    """Pictures of the windows, light and dark, with the letters a Mac has."""
+    said = run(sys.executable, str(HERE / "looks.py"), str(OUT))
+    check("the windows can be drawn", len(list(OUT.glob("window-*.png"))) > 5, said[-1500:])
+
+
 def main() -> int:
     if os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "darwin":
         print("This is only for GitHub's Macs: it types and clicks.")
@@ -220,15 +317,17 @@ def main() -> int:
     )
     prepare()
     allow(mac_app.IDENTIFIER)
-    for step in (keys, pictures):
+    for step in (keys, pictures, looks):
         try:
             step()
         except Exception as exc:  # noqa: BLE001 - the rest is worth knowing too
             check(step.__name__, False, repr(exc))
     app = mac_app.install()
     check("macOS finds the app signed", not run("/usr/bin/codesign", "--verify", "--strict", str(app)))
-    if pid := ask(app):
-        shortcut(pid)
+    if pid := opened(app):
+        let_it_see()
+        ask_something_simple(pid)
+        ask(pid)
         at_rest(pid)
         leaves(app, pid)
     for name in ("app.log", "transcript.log", "crash.log"):

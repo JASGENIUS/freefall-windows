@@ -12,7 +12,7 @@ This is a Windows app for [Freefall](https://github.com/walidboulanouar/freefall
 
 ## What you need
 
-- Windows 11. Windows 10 version 2004 or later should work, but has not been tried.
+- Windows 11, or a Mac with Apple silicon and macOS 14 or later: see [On a Mac](#on-a-mac). Windows 10 version 2004 or later should work, but has not been tried.
 - One of these to plan with:
   - [Claude Code](https://claude.com/claude-code), signed in with a Claude plan
   - the [Codex CLI](https://developers.openai.com/codex/cli), signed in with a ChatGPT plan
@@ -85,6 +85,36 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 **The parachute on the card says whose turn it is.** Yellow: it waits for you. Red: something went wrong. Otherwise it has the colour of the text. Each mark under the words is a step it has done. The windows follow Windows' light or dark mode.
 
 **It waits for you.** With Claude Code, clicking or typing in Act mode while Freefall works pauses it. Clicks on Freefall's own windows don't count. When you have left the mouse buttons and keyboard alone for a second and a half, it looks at the screen again and carries on. If you are still busy after two minutes, it stops. With any other planner, your click or key press stops the task.
+
+## On a Mac
+
+It is the same Freefall, in the menu bar at the top of the screen. In Terminal:
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
+~/.local/bin/uv tool install --managed-python --python 3.13 "freefall-win @ https://github.com/JASGENIUS/freefall-windows/archive/refs/heads/main.zip"
+~/.local/bin/freefall-win-setup
+```
+
+The first line installs [uv](https://docs.astral.sh/uv/); leave it out if you have it. Setup finds your planner, asks which speech model you want, and puts **Freefall for Mac** in the Applications folder of your own user.
+
+**Permissions.** macOS lets no program see the screen or use the mouse until you say so. The first time, Freefall opens its **Permissions** page, with a button for each:
+
+| Permission | What for |
+|---|---|
+| Screen Recording | seeing what is on the screen. macOS closes Freefall once after this: open it again |
+| Accessibility | the mouse and keyboard, in Act mode, and stopping with Esc |
+| Microphone | talking to it. The sound stays on your Mac |
+
+They stay when Freefall updates itself. They also mean that a program you run yourself could reach them by changing Freefall's files, as with any app whose files belong to you. So install Freefall only on a Mac whose programs you trust. The part of the app that macOS gives them to is a small launcher that doesn't change with a new version. It is made and signed on your own Mac, so there is no warning about a download. Its source is `launcher/launcher.c`.
+
+About once a month macOS asks whether Freefall may still see the screen. Press **Allow**. No setting turns that off.
+
+**What is different.** Freefall opens apps, folders and web pages directly instead of searching for them, so "open Notes" doesn't wait for a model. API keys are kept in your login keychain, and you add them in the settings, not with `freefall-win-setup --key`. Speech runs on the processor. Settings are in `~/Library/Application Support/Freefall for Mac`, logs in `~/Library/Logs/Freefall for Mac`. A wake word, your phone, updates and the rest work as described here.
+
+To remove it, quit Freefall, run `~/.local/bin/uv tool uninstall freefall-win` and put the app in the Trash.
+
+If you would rather have an app by Freefall's own authors, [theirs](https://github.com/walidboulanouar/freefall) is made for the Mac. This one adds Claude Code as the planner, your phone, a wake word and updates by itself.
 
 ## Talk from your phone
 
@@ -207,6 +237,7 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `session.py`, `session_runner.py` | the client session: pictures out, steps in, real input |
 | `screen.py`, `desktop_picture.py` | when pictures are taken, when a wait can end early, and taking them without holding up the desktop |
 | `progress.py` | what it is doing right now, in plain words for the card |
+| `at_once.py` | requests that need no model, such as "press enter" |
 | `pause.py`, `pointer_loan.py`, `user_watch.py` | staying out of the user's way |
 | `claude_engine.py` | runs Claude Code as the planner |
 | `steering.py` | what you say while it works: change the task, or wait in the queue |
@@ -215,10 +246,16 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `phone_link.py`, `tailnet.py` | keeping the way for the phone open, through Tailscale |
 | `brain.py`, `brainproc.py` | start and stop the brain |
 | `api_providers.py`, `api_keys.py` | the services you can use a key for, and where the keys are kept |
-| `credentials.py` | Windows' own store for the keys |
+| `credentials.py` | the system's own store for the keys: Windows Credential Manager, or a Mac's keychain |
 | `model_lists.py` | which models a service has, for the settings window |
 | `api_brain.py` | NVIDIA's models, and other additions to the brain for API keys |
-| `codex_win.py`, `trust_win.py` | who may replace the planner's program |
+| `codex_win.py`, `trust_win.py`, `trust_mac.py` | who may replace the planner's program |
+| `system.py`, `words.py` | picks the part for Windows or the Mac, and what things are called there |
+| `win32.py`, `mac.py` | the same few calls to each system: shortcut, pointer, windows |
+| `mac_pictures.py`, `mac_permissions.py` | pictures of the screen on a Mac, and what macOS allows |
+| `mac_open.py` | opening apps, folders and pages by name on a Mac |
+| `mac_app/`, `launcher/launcher.c` | the app on a Mac, and the small program inside it |
+| `leash.py` | ends a helper program on a Mac when Freefall is gone |
 | `updater.py`, `updates.py` | when to look for a new version, and getting and trying it |
 | `update_helper.py`, `selftest.py` | putting it in place while the app is closed, and the test it has to pass first |
 | `voice.py`, `gpu_speech.py`, `name_hint.py` | microphone and speech |
@@ -235,7 +272,7 @@ uv run pytest
 uv run ruff check .
 ```
 
-The tests use stand-ins for the screen, mouse, keyboard and microphone, so they are safe to run while you work. `scripts/` has checks against a real brain; `smoke_pause.py` touches nothing, `smoke_api.py` checks every API key service against a stand-in on your PC, `smoke_steer.py` talks to a running task on a drawn screen (it touches nothing either, and uses a little of your Claude plan), `smoke_drive.py` moves the mouse once.
+The tests use stand-ins for the screen, mouse, keyboard and microphone, so they are safe to run while you work. `scripts/` has checks against a real brain; `smoke_pause.py` touches nothing, `smoke_api.py` checks every API key service against a stand-in on your PC, `smoke_steer.py` talks to a running task on a drawn screen (it touches nothing either, and uses a little of your Claude plan), `smoke_drive.py` moves the mouse once. `tests/live_mac/run.py` opens the whole app on a Mac and types with it; it only runs on GitHub's Macs.
 
 ### Releases
 

@@ -76,7 +76,8 @@ MAC_PROGRAMS = (
 def _mac_program() -> Path:
     """Tailscale's own program, when nobody but this user or an administrator can change it."""
     for place in map(Path, MAC_PROGRAMS):
-        if place.is_file() and all(trust.safe_owner(part) for part in (place.resolve(), place.resolve().parent)):
+        real = place.resolve()
+        if place.is_file() and all(trust.safe_owner(part) for part in {place.parent, real, real.parent}):
             return place
     raise TailnetProblem(MISSING, DOWNLOAD)
 

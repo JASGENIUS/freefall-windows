@@ -4,9 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from freefall_win import credentials as safe
 from freefall_win import model_lists, tailnet, updates
 from freefall_win.api_providers import API_PROVIDERS
 from freefall_win.system import desk
+from freefall_win.words import IS_MAC
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # windows are drawn in memory, never on the desktop
 
@@ -23,6 +25,13 @@ def screen():
     from PySide6.QtCore import QRect
 
     return QRect(0, 0, 1920, 1080)
+
+
+@pytest.fixture(autouse=True)
+def no_real_folders(monkeypatch, tmp_path):
+    """On a Mac Freefall's folders are under the user's, whatever a test says about APPDATA. No test finds the real ones."""
+    if IS_MAC:
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
 @pytest.fixture(autouse=True)
@@ -66,8 +75,16 @@ def no_lists(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def credentials(monkeypatch):
-    """Stands in for Windows Credential Manager, by target name. No test sees the keys this PC really has."""
+    """Stands in for Windows Credential Manager and the Mac's keychain, by target name. No test sees the real keys."""
     store: dict[str, str] = {}
+    for provider in API_PROVIDERS.values():
+        monkeypatch.delenv(provider.key_env, raising=False)
+    if IS_MAC:
+        monkeypatch.setattr(safe, "_save_on_mac", lambda target, _user, secret, _why: store.update({target: secret}))
+        monkeypatch.setattr(safe, "_remove_on_mac", lambda target: store.pop(target, None))
+        monkeypatch.setattr(safe, "_read_on_mac", lambda target: store.get(target, ""))
+        monkeypatch.setattr(safe, "is_there", lambda target: target in store)
+        return store
 
     def missing(call):
         import pywintypes
@@ -88,6 +105,4 @@ def credentials(monkeypatch):
         CredDelete=delete,
     )
     monkeypatch.setitem(sys.modules, "win32cred", stand_in)
-    for provider in API_PROVIDERS.values():
-        monkeypatch.delenv(provider.key_env, raising=False)
     return store

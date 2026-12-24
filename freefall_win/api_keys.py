@@ -10,7 +10,7 @@ import re
 
 from . import credentials
 from .api_providers import API_PROVIDERS, owner_of
-from .words import PRODUCT, SYSTEM
+from .words import IS_MAC, PRODUCT, SYSTEM
 
 TARGET = PRODUCT + ": {}"
 SAVED = "saved"
@@ -71,4 +71,6 @@ def look_up(name: str) -> tuple[str, str]:
 
 def source(name: str) -> str:
     """Where the key for this service is from: SAVED, FROM_SYSTEM, or empty when there is none."""
+    if IS_MAC and credentials.is_there(_target(name)):
+        return SAVED
     return look_up(name)[1]

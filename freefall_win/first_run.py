@@ -158,8 +158,6 @@ def at_a_terminal() -> bool:
     which is what an agent's commands often get, and asking there waits for ever."""
     if sys.stdin is None or not sys.stdin.isatty():
         return False
-    if IS_MAC:
-        return True
     import ctypes
     import msvcrt
 
@@ -170,6 +168,9 @@ def at_a_terminal() -> bool:
 def enter_key(name: str, ask: Callable[[str], str], tell: Callable[[str], None]) -> int:
     """Ask for an API key and keep it in the system's own safe. Only for a person at a terminal."""
     provider = API_PROVIDERS[name]
+    if IS_MAC:  # the keychain would trust every Python program with it, and ask when Freefall itself wants it
+        tell(f"On a Mac you add the key in Freefall: open Settings in the {MENU} and pick {provider.title}.")
+        return 2
     if not at_a_terminal():
         tell(f"Run this yourself in a terminal, so that nobody else sees the key: freefall-win-setup --key {name}")
         return 2

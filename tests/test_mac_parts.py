@@ -13,7 +13,19 @@ from freefall.capture.backends import CaptureError
 from freefall.types import DisplayGeometry
 from PIL import Image
 
-from freefall_win import __version__, leash, mac, mac_app, mac_permissions, mac_pictures, trust_mac, win32
+from freefall_win import (
+    __version__,
+    api_keys,
+    claude_engine,
+    first_run,
+    leash,
+    mac,
+    mac_app,
+    mac_permissions,
+    mac_pictures,
+    trust_mac,
+    win32,
+)
 from freefall_win.ui import general_page
 
 PACKAGE = Path(mac.__file__).parent
@@ -163,6 +175,18 @@ def test_the_app_is_made_once_and_then_left_alone(tmp_path, signed):
     assert [p.name for p in app.parent.iterdir()] == [app.name]
 
 
+def test_a_better_launcher_is_put_in(tmp_path, signed, monkeypatch):
+    app, better = mac_app.install(tmp_path / "env", tmp_path / "Freefall.app"), tmp_path / "better"
+    better.mkdir()
+    for name in ("launcher", "Freefall.icns"):
+        (better / name).write_bytes((mac_app.HERE / name).read_bytes() + b"better")
+    monkeypatch.setattr(mac_app, "HERE", better)
+
+    mac_app.install(tmp_path / "env", app)
+
+    assert (app / "Contents" / mac_app.LAUNCHER).read_bytes().endswith(b"better")
+
+
 def test_an_app_that_was_damaged_is_made_again(tmp_path, signed):
     app = mac_app.install(tmp_path / "env", tmp_path / "Freefall.app")
     (app / "Contents" / mac_app.ENVIRONMENT).write_text("elsewhere\n")
@@ -224,6 +248,38 @@ def test_a_program_that_others_can_change_is_not_trusted(monkeypatch, owner, gro
 
 def test_a_program_that_is_not_there_is_not_trusted(tmp_path):
     assert not trust_mac.safe_owner(tmp_path / "gone")
+
+
+def test_npms_claude_code_is_only_run_with_a_node_that_nobody_else_can_change(monkeypatch, tmp_path):
+    claude, node = tmp_path / "claude", tmp_path / "node"
+    claude.write_bytes(b"#!/usr/bin/env node\nconsole.log(1)\n")
+    node.touch()
+    monkeypatch.setattr(claude_engine, "IS_MAC", True)
+    monkeypatch.setattr(claude_engine.shutil, "which", lambda name, path: str(node) if name == "node" else None)
+    others: set[Path] = set()
+    monkeypatch.setattr(claude_engine.trust, "available", lambda: True)
+    monkeypatch.setattr(claude_engine.trust, "safe_owner", lambda place: place not in others)
+    assert claude_engine.claude_problem(str(claude)) is None
+
+    others.add(node)
+    assert "will not run it" in claude_engine.claude_problem(str(claude))
+
+    claude.write_bytes(b"\xcf\xfa\xed\xfe")  # a program of its own needs no Node
+    assert claude_engine.claude_problem(str(claude)) is None
+
+
+# ------------------------------------------------------------- keys
+def test_on_a_mac_nobody_but_the_app_reads_or_saves_a_key(monkeypatch):
+    """Setup and the test of an update run in plain Python, for which macOS would ask the user."""
+    monkeypatch.setattr(api_keys, "IS_MAC", True)
+    monkeypatch.setattr(first_run, "IS_MAC", True)
+    monkeypatch.setattr(api_keys.credentials, "is_there", lambda _target: True)
+    monkeypatch.setattr(api_keys.credentials, "read", lambda _target: pytest.fail("it was read"))
+    said = []
+
+    assert api_keys.source("gemini") == api_keys.SAVED
+    assert first_run.enter_key("gemini", lambda _question: pytest.fail("it was asked for"), said.append) == 2
+    assert "Settings" in said[0]
 
 
 # ------------------------------------------------------------- the leash

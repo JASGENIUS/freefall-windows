@@ -4,6 +4,7 @@ import threading
 
 import pytest
 from freefall.commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN, Command, parse_line
+from systems import on_windows
 
 from freefall_win import claude_engine, events
 from freefall_win.claude_engine import SOURCE, ClaudeRun
@@ -222,6 +223,7 @@ def test_stop_before_the_program_exists_ends_it_as_soon_as_it_does(monkeypatch, 
     assert [e.kind for e in seen] == [events.LABEL, events.STOPPED, events.LABEL]
 
 
+@on_windows
 def test_the_real_program_behind_npms_shim_is_preferred(tmp_path):
     (tmp_path / "claude.cmd").write_text("@echo off", encoding="utf-8")
     native = tmp_path / claude_engine.NATIVE_UNDER_SHIM
@@ -278,7 +280,9 @@ def test_routing_overrides_and_other_credentials_are_kept_from_claude_code():
         "APPDATA": "a",
     }
 
-    assert claude_engine.child_environment(environ) == {"PATH": "p", "APPDATA": "a"}
+    kept = claude_engine.child_environment(environ)
+
+    assert set(kept) == {"PATH", "APPDATA"} and kept["PATH"].startswith("p")  # a Mac adds where npm and Homebrew are
 
 
 # ------------------------------------------------------------------ one process kept between requests

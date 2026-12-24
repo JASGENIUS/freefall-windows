@@ -15,6 +15,8 @@ import struct
 from dataclasses import dataclass
 from typing import Any
 
+from .words import IS_MAC
+
 MEDIA_HEADER = struct.Struct(">BdI")  # kind, ts (seconds), seq
 MEDIA_SCREEN_FRAME = 1
 MEDIA_AUDIO_IN = 2
@@ -130,10 +132,10 @@ def session_create(
         raise ValueError("drive needs the user's consent")
     data: dict[str, Any] = {
         "client": client,
-        "platform": "windows",
+        "platform": "macos" if IS_MAC else "windows",
         "mode": mode,
         "modes": [MODE_DRY_RUN, MODE_DRIVE] if drive_consent else [MODE_DRY_RUN],
-        "input_backend": "sendinput",
+        "input_backend": "cgevent" if IS_MAC else "sendinput",
         "displays": [d.payload() for d in displays],
         "capture": "screen",
         "capabilities": [],

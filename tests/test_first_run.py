@@ -5,10 +5,11 @@ import sys
 import types
 
 import pytest
+from systems import on_windows
 
-from freefall_win import first_run, gpu_speech, settings
+from freefall_win import first_run, settings, words
 
-BIG, SMALL = gpu_speech.SPEC, gpu_speech.SPARE
+BIG, SMALL = first_run.MODELS
 
 
 @pytest.fixture
@@ -29,6 +30,7 @@ def pc(monkeypatch, tmp_path):
     monkeypatch.setattr(first_run, "planners", lambda: pc.planners)
     monkeypatch.setattr(first_run, "install_speech", install)
     monkeypatch.setattr(first_run, "add_shortcut", shortcut)
+    monkeypatch.setattr(first_run.mac_app, "install", shortcut)
     monkeypatch.setattr(first_run, "speech_installed", lambda name: name in pc.downloaded)
     monkeypatch.setattr(first_run, "recommended_speech", lambda: SMALL)
     return pc
@@ -71,6 +73,7 @@ def test_a_failed_download_is_said_and_leaves_the_settings_alone(pc, capsys):
     assert "Check your connection" in capsys.readouterr().out and not settings.settings_path().exists()
 
 
+@on_windows
 @pytest.mark.parametrize(
     ("card", "directml", "best"),
     [(8 * 1024**3, True, BIG), (8 * 1024**3, False, SMALL), (2 * 1024**3, True, SMALL), (0, True, SMALL)],
@@ -88,7 +91,7 @@ def test_choosing_the_speech_model(monkeypatch, typed, chosen):
     answers, said = iter(typed), []
 
     assert first_run.choose_speech(lambda _question: next(answers), said.append) == chosen
-    assert "250 MB" in said[1] and "(recommended)" in said[1] and "1.6 GB" in said[2]
+    assert first_run.MODELS[SMALL] in said[1] and "(recommended)" in said[1] and first_run.MODELS[BIG] in said[2]
 
 
 def test_a_model_that_is_there_is_not_downloaded_again(monkeypatch):
@@ -115,6 +118,7 @@ def test_a_download_says_how_far_it_is(monkeypatch):
     assert len(said) == 22 and said[-1] == "  100%"
 
 
+@on_windows
 def test_the_shortcut_opens_the_app(tmp_path):
     from win32com.client import Dispatch
 
@@ -131,7 +135,7 @@ def test_an_agent_can_look_without_changing_anything(pc, capsys):
     assert first_run.main(["--check"]) == 0
 
     said = capsys.readouterr().out
-    assert r"C:\claude.exe" in said and f"{SMALL}: not installed, recommended for this PC" in said
+    assert r"C:\claude.exe" in said and f"{SMALL}: not installed, recommended for this {words.COMPUTER}" in said
     assert not settings.settings_path().exists() and pc.downloaded == [] and pc.shortcuts == 0
 
 
@@ -164,7 +168,7 @@ def test_the_check_counts_an_api_key_as_something_to_plan_with(pc, monkeypatch, 
     assert first_run.main(["--check"]) == 0
 
     said = capsys.readouterr().out
-    assert "Gemini: API key in the Windows variable GEMINI_API_KEY" in said and "made-up-key" not in said
+    assert f"Gemini: API key in the {words.VARIABLE} GEMINI_API_KEY" in said and "made-up-key" not in said
 
 
 def test_setup_starts_with_a_key_saved_for_freefall_but_not_with_one_that_was_just_there(pc, monkeypatch):
@@ -178,6 +182,7 @@ def test_setup_starts_with_a_key_saved_for_freefall_but_not_with_one_that_was_ju
     assert without == "codex" and settings.load().planner == "nvidia"
 
 
+@on_windows
 def test_entering_a_key_in_a_terminal_keeps_it(pc, monkeypatch, capsys):
     monkeypatch.setattr(first_run, "at_a_terminal", lambda: True)
     typed = iter(["made-up-key-0123456789", "oops"])

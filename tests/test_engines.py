@@ -30,7 +30,7 @@ def test_free_port_returns_a_usable_port():
 def test_claude_code_gets_no_api_keys_so_it_uses_its_own_sign_in():
     env = claude_engine.child_environment(SECRETS | {"ANTHROPIC_AUTH_TOKEN": "x", "USERPROFILE": "u"})
 
-    assert env == {"USERPROFILE": "u"}
+    assert set(env) - {"PATH"} == {"USERPROFILE"}  # a Mac adds where npm and Homebrew are
 
 
 def test_the_request_text_is_never_on_claude_codes_command_line():

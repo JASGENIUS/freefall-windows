@@ -4,7 +4,6 @@ import threading
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 from test_controller import wait_until
 
@@ -12,6 +11,7 @@ from freefall_win import api_keys, model_lists, protocol, settings
 from freefall_win.api_providers import API_PROVIDERS
 from freefall_win.model_lists import ListProblem, Model
 from freefall_win.ui import settings_window
+from freefall_win.ui.general_page import shortcut_keys
 from freefall_win.ui.planner_page import NAME
 from freefall_win.ui.settings_window import GENERAL, IN_USE, POINTER, SettingsWindow
 
@@ -61,7 +61,8 @@ def test_every_planner_has_a_page_and_the_one_in_use_stands_out(window):
 
     items = [window.pages.item(i) for i in range(window.pages.count())]
     names = [item.text() for item in items]
-    assert names == ["General", "Pointer", "Phone", "Who plans", *settings.PLANNER_NAMES.values()]
+    permissions = [name for _page, name in settings_window.PERMISSION_ROW]  # only a Mac has them
+    assert names == ["General", *permissions, "Pointer", "Phone", "Who plans", *settings.PLANNER_NAMES.values()]
     assert [item.text() for item in items if item.data(IN_USE)] == ["Gemini"]
 
 
@@ -288,7 +289,7 @@ def test_there_is_always_a_shortcut(window):
     page.hotkey.clear()
     page.hotkey.editingFinished.emit()
 
-    assert said == [] and page.hotkey.keySequence() == QKeySequence("Ctrl+Space")
+    assert said == [] and page.hotkey.keySequence() == shortcut_keys("ctrl+space")
 
 
 def test_the_general_page_shows_the_settings_and_reports_what_the_user_changes(window):
@@ -300,7 +301,7 @@ def test_the_general_page_shows_the_settings_and_reports_what_the_user_changes(w
     shown = page.mode.currentData(), page.display.currentData()
     page.hotkey.editingFinished.emit()  # clicked into and left again: the same keys, whatever their order
 
-    page.hotkey.setKeySequence(QKeySequence("Ctrl+Alt+Space"))
+    page.hotkey.setKeySequence(shortcut_keys("ctrl+alt+space"))
     page.hotkey.editingFinished.emit()
     page.wake_word.setText("Hey PC")
     page.wake_word.editingFinished.emit()

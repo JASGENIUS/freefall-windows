@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        os: [macos-15, macos-26]  # GitHub has no macOS 14 any more
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -33,12 +33,12 @@ jobs:
       - name: Tests
         timeout-minutes: 8
         run: |
-          uv sync --locked --managed-python --python 3.12
+          uv sync --locked --managed-python --python 3.13
           uv run pytest -q
       - name: The package works the way people install it
         if: always()
         run: |
-          uv tool install --managed-python --python 3.12 .
+          uv tool install --managed-python --python 3.13 .
           "$(uv tool dir)/freefall-win/bin/python" -I -X utf8 -m freefall_win.selftest
           "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
       - name: Opened as an app, it does what it is asked

@@ -19,7 +19,8 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-#define FIXED_WORDS 5
+#define FIXED_WORDS 6
+#define BY_HELPER "--by-update-helper"
 #define LOCK "Library/Application Support/Freefall for Mac/updates/changing.lock"
 
 static const char *const HELP =
@@ -135,13 +136,15 @@ int main(int argc, char **argv) {
 
     char program[PATH_MAX];
     snprintf(program, sizeof program, "%s/bin/python", environment);
-    char **words = calloc((size_t)argc + FIXED_WORDS, sizeof *words);
-    if (!words) return fail("no memory");
+    char *words[FIXED_WORDS] = {0};
     int count = 0;
     words[count++] = program;
     words[count++] = "-I";
     words[count++] = "-m";
     words[count++] = "freefall_win.main";
-    for (int i = 1; i < argc; i++) words[count++] = argv[i];
+    // Nothing else is passed on. Any program can open this one with words of its own, and must not get Freefall to do
+    // something with the permissions that the user gave to Freefall alone.
+    for (int i = 1; i < argc && count < FIXED_WORDS - 1; i++)
+        if (!strcmp(argv[i], BY_HELPER)) words[count++] = BY_HELPER;
     return run(count, words);
 }

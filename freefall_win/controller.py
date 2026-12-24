@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import api_keys, brainproc, events, protocol, settings, steering, voice
 from .api_providers import API_PROVIDERS
+from .at_once import answer, needs_no_model
 from .claude_engine import LOOKING, ClaudeHost, ClaudeRun
 from .claude_engine import SOURCE as SOURCE_CLAUDE
 from .events import UiEvent
@@ -84,6 +85,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
         self._brain: brainproc.BrainHandle | None = None
         self._runner: SessionRunner | None = None
         self._claude: ClaudeRun | None = None
+        self._claude_plans = False  # the request that runs, or the last one
         self._claude_host = ClaudeHost()  # keeps Claude Code open between requests
         self._generation = 0
         self._ready = False
@@ -497,7 +499,9 @@ class Controller(SpeechControl, PhoneControl, QObject):
         self.hud.show_step(text)
         self._progress, self._request, self._step_failed = Progress(), text, False
         self._show_cursor()
-        if planner == settings.PLANNER_CLAUDE:
+        one_display = self.settings.display != settings.DISPLAY_ALL
+        self._claude_plans = planner == settings.PLANNER_CLAUDE and not needs_no_model(text, one_display=one_display)
+        if self._claude_plans:
             runner.prepare()
             generation = self._generation
             self._claude = ClaudeRun(
@@ -596,7 +600,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
                 self._seen_activity = True
                 notes = event.data.get("notes") or []
                 if event.data.get("state") == "done" and not self._answer and isinstance(notes, list) and notes:
-                    self._answer = str(notes[-1])
+                    self._answer = answer(str(notes[-1]))
             case events.COMMAND:
                 self._on_command(event)
             case events.ENGINE:
@@ -688,8 +692,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
         # Claude Code's own end finishes the task. With the brain's own planner,
         # a resting label ends the task once the brain has reacted to it; one
         # that was already on its way when the request went out does not.
-        brain_plans = not claude_active and self.settings.planner != settings.PLANNER_CLAUDE
-        if brain_plans and self._seen_activity:
+        if not claude_active and not self._claude_plans and self._seen_activity:
             self._finish()
 
     def _on_engine(self, event: UiEvent) -> None:

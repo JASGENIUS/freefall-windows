@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from systems import on_windows
 
 from freefall_win import update_helper
 from freefall_win.update_helper import App, Helper, Job
@@ -202,6 +203,7 @@ def test_what_did_not_work_is_moved_away_before_it_is_deleted(place, monkeypatch
     assert place.is_the_old_one() and (place.here / "old-freefall-win-1a2b-broken" / "is").read_text() == "half"
 
 
+@on_windows
 def test_a_recovery_that_does_not_work_is_tried_at_the_next_sign_in_too(place, monkeypatch):
     helper = place.helper()
     update_helper.move(place.env, helper.before)
@@ -223,6 +225,7 @@ def test_while_one_helper_works_nobody_else_can(place):
     second._let_go()
 
 
+@on_windows
 def test_after_a_power_cut_the_next_sign_in_brings_the_old_one_back(place):
     helper = place.helper()
     helper._keep_commands()
@@ -294,6 +297,7 @@ def test_a_job_survives_being_written_down(place, tmp_path):
         Job.read(tmp_path / "job.json")
 
 
+@on_windows
 def test_it_waits_for_freefall_to_close_and_ends_one_that_hangs(monkeypatch):
     closes = subprocess.Popen([sys.executable, "-c", "pass"])
     App(closes.pid).wait()
@@ -305,6 +309,7 @@ def test_it_waits_for_freefall_to_close_and_ends_one_that_hangs(monkeypatch):
     assert code == 0 and hangs.wait(10) == 1
 
 
+@on_windows
 def test_a_freefall_that_is_not_there_cannot_be_watched():
     with pytest.raises(OSError, match="cannot be watched"):
         App(0)
@@ -333,3 +338,14 @@ def test_a_long_log_is_put_aside(tmp_path, monkeypatch):
     handler.close()
 
     assert "hello" in path.read_text() and path.with_suffix(".log.1").read_text() == "x" * 100
+
+
+def test_the_old_one_is_never_left_where_a_later_start_would_put_it_back(tmp_path):
+    """On another drive it cannot be moved to the helper's own folder. A Mac's launcher puts back what is named like
+    a Freefall that waits, so then it gets another name."""
+    here, old = tmp_path / "updates", tmp_path / "tools" / ".freefall-win-1a2b3c4d"
+    old.mkdir(parents=True)  # `here` is not there, so moving it there fails as it does between drives
+
+    gone = Helper(here, Job(1, "0.4.0", "", ""))._set_aside(old)
+
+    assert gone.name.endswith(update_helper.BROKEN) and gone.is_dir() and not old.exists()

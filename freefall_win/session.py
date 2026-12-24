@@ -29,13 +29,14 @@ from freefall.types import DisplayGeometry, Frame
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from . import CLIENT_NAME, events, pause, pointer_loan, protocol
+from . import CLIENT_NAME, events, mac_open, pause, pointer_loan, protocol
 from .desktop_picture import make_backend
 from .events import EventSink, UiEvent
 from .pointer_loan import BORROWING_VERBS, PointerLoan
 from .screen import LONG_WAIT_MS, PlannerCall, ScreenWatch, Step, wait_for_screen
 from .system import desk
 from .user_watch import UserWatch
+from .words import IS_MAC
 
 CAPTURE_FPS = 4.0
 CAPTURE_FPS_ALL = 3.0  # grabbing the whole desktop costs about twice as much
@@ -496,7 +497,7 @@ class Session:
         else:
             path = pointer_path(line, frame)
             await self._point(path[:1], lead=drive)
-            error = await self._post(frame, line) if drive else None
+            error = await self._post(frame, line, wire.get("image")) if drive else None
             await self._point(path[1:], lead=False)
             if self._pause.on:  # the user stepped in while it ran
                 error = await self._wait_for_user(answer_by) or pause.CUT_SHORT
@@ -510,8 +511,8 @@ class Session:
         if points and lead:
             await asyncio.sleep(POINTER_LEAD_S)
 
-    async def _post(self, frame: Frame | None, line: str) -> str | None:
-        """Post one line as real input. Returns the error, or None when it ran."""
+    async def _post(self, frame: Frame | None, line: str, image: Any = None) -> str | None:
+        """Post one line as real input. Returns the error, or None when it ran. `image`: what a `copy` line copies."""
         if self._killswitch.stopped:
             return "stopped"
         if problem := self._watch_user():
@@ -530,6 +531,8 @@ class Session:
             return None if await self._wait_for_screen(parsed.args["ms"], before) else "stopped"
         if parsed.verb == "type" and desk.typing_picks_an_icon():
             return NO_TEXT_FIELD
+        if IS_MAC and parsed.verb in mac_open.VERBS:
+            return await asyncio.to_thread(mac_open.run, parsed.verb, parsed.args, image)
         if parsed.verb in BORROWING_VERBS:
             self._loan.take()
         self._posting = True
