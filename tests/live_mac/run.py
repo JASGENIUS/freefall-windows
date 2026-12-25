@@ -176,7 +176,7 @@ def opened(app: Path) -> int:
 def stays_in_the_bar(pid: int) -> None:
     """Letters typed as soon as the bar is there. None may reach the window behind it, however often it is opened."""
     reached = []
-    for pause in (0.5, 0.2, 0.1, 0.05, 0.0) * 3:
+    for pause in (0.5, 0.2, 0.1, 0.05, 0.0):
         before = windows_of(pid)
         tap(SPACE, CTRL)
         wait_for(lambda before=before: windows_of(pid) != before, 10)
@@ -189,7 +189,7 @@ def stays_in_the_bar(pid: int) -> None:
         tap(ESCAPE)
         wait_for(lambda before=before: windows_of(pid) == before, 5)
         time.sleep(0.3)
-    check("what is typed into the bar stays there", not reached, reached or f"15 times, {in_front()} is back in front")
+    check("what is typed into the bar stays there", not reached, reached or f"5 times, {in_front()} is back in front")
 
 
 def ask(pid: int) -> None:

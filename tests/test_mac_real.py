@@ -138,10 +138,11 @@ def test_what_everybody_can_write_to_is_not_trusted():
     assert trust_mac.safe_owner(Path("/usr/bin/open")) and not trust_mac.safe_owner(Path("/private/tmp"))
 
 
-# As in the app: the session has a thread of its own, and the main thread runs the windows. Nothing is typed.
+# As in the app: the session has a thread of its own, and the main thread runs the windows. Nothing is typed. That macOS
+# ends an app that asks on the wrong thread shows only in the opened app: tests/live_mac/run.py.
 ASKS_FOR_KEYS = """
 import sys, threading, Quartz
-from {where} import make_input_backend
+from freefall_win.mac_keys import make_input_backend
 found = []
 session = threading.Thread(target=lambda: found.append(make_input_backend(True).character_stroke("n")), daemon=True)
 session.start()
@@ -152,10 +153,10 @@ print(found)
 """
 
 
-def test_asking_which_key_types_a_letter_does_not_end_the_app():
-    code = ASKS_FOR_KEYS.format(where="freefall_win.mac_keys")
-
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
+def test_the_main_thread_says_which_key_types_a_letter():
+    done = subprocess.run(
+        [sys.executable, "-c", ASKS_FOR_KEYS], capture_output=True, text=True, timeout=60, check=False
+    )
 
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[(45, 0)]"
