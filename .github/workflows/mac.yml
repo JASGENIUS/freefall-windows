@@ -37,9 +37,6 @@ jobs:
         run: |
           uv sync --locked --managed-python --python 3.13
           uv run pytest -q
-      - name: What ends a program that asks for a key (temporary)
-        if: always()
-        run: uv run python tests/live_mac/threads.py
       - name: The package works the way people install it
         if: always()
         run: |

@@ -1,0 +1,38 @@
+# Temporary: why Freefall once went away in the middle of a request. Deleted when that is known.
+name: probe
+on:
+  push:
+    branches: [mac]
+permissions:
+  contents: read
+concurrency:
+  group: mac-probe
+  cancel-in-progress: true
+jobs:
+  again:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before-1, commit: b52989b918b6bceaaec8e8492c4a634c88af573c }
+          - { name: before-2, commit: b52989b918b6bceaaec8e8492c4a634c88af573c }
+          - { name: now, commit: "${{ github.sha }}" }
+    name: ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - env:
+          SOURCE: https://github.com/${{ github.repository }}/archive/${{ matrix.commit }}.zip
+        run: |
+          uv tool install --managed-python --python 3.13 "freefall-win @ $SOURCE"
+          "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
+          "$(uv tool dir)/freefall-win/bin/python" -u tests/live_mac/again.py 9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: probe-${{ matrix.name }}
+          path: ${{ runner.temp }}/live
