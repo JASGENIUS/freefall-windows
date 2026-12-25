@@ -37,24 +37,9 @@ jobs:
         run: |
           uv sync --locked --managed-python --python 3.13
           uv run pytest -q
-      - name: Upstream's way of asking for a key (temporary, to see why the app ended)
+      - name: What ends a program that asks for a key (temporary)
         if: always()
-        run: |
-          uv run python - <<'END' || echo "ended with code $?"
-          import threading, Quartz
-          from freefall.act.backend import make_input_backend
-          found = []
-          session = threading.Thread(target=lambda: found.append(make_input_backend(True).character_stroke("n")), daemon=True)
-          session.start()
-          for _ in range(100):
-              if session.is_alive():
-                  Quartz.CFRunLoopRunInMode(Quartz.kCFRunLoopDefaultMode, 0.1, False)
-          print("upstream's way:", found)
-          END
-          sleep 8
-          for report in ~/Library/Logs/DiagnosticReports/*; do echo "== $report"; tail -n +2 "$report" | uv run python -c 'import json, sys
-          r = json.load(sys.stdin); print(r.get("exception"), r.get("asi"))
-          print(*[f.get("symbol") for t in r["threads"] if t.get("triggered") for f in t["frames"][:20]], sep="\n")' || true; done
+        run: uv run python tests/live_mac/threads.py
       - name: The package works the way people install it
         if: always()
         run: |

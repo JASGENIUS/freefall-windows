@@ -21,7 +21,7 @@ HERE = Path(__file__).parent
 OUT = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "live"
 SAID = Path("/tmp/freefall-live.txt")
 TYPED = "Hello from Freefall on a Mac"
-SPACE, RETURN, CTRL = 49, 36, 0x4_0000
+SPACE, RETURN, ESCAPE, CTRL = 49, 36, 53, 0x4_0000
 SERVICES = ("kTCCServiceScreenCapture", "kTCCServiceAccessibility", "kTCCServiceMicrophone", "kTCCServiceListenEvent")
 ASKS = ("UserNotificationCenter", "universalAccessAuthWarn", "CoreServicesUIAgent", "replayd", "SecurityAgent")
 problems: list[str] = []
@@ -171,6 +171,25 @@ def opened(app: Path) -> int:
     said = logged.read_text(encoding="utf-8") if logged.is_file() else ""
     check("another program cannot give it a request", "another program" not in said)
     return pid
+
+
+def stays_in_the_bar(pid: int) -> None:
+    """Letters typed as soon as the bar is there. None may reach the window behind it, however often it is opened."""
+    reached = []
+    for pause in (0.5, 0.2, 0.1, 0.05, 0.0) * 3:
+        before = windows_of(pid)
+        tap(SPACE, CTRL)
+        wait_for(lambda before=before: windows_of(pid) != before, 10)
+        time.sleep(pause)
+        type_text("abcdefghijklmnopqrstuvwxyz0123456789")
+        time.sleep(0.4)
+        there = typed_in("TextEdit")
+        if there not in ("", "no field"):
+            reached.append((pause, there))
+        tap(ESCAPE)
+        wait_for(lambda before=before: windows_of(pid) == before, 5)
+        time.sleep(0.3)
+    check("what is typed into the bar stays there", not reached, reached or f"15 times, {in_front()} is back in front")
 
 
 def ask(pid: int) -> None:
@@ -382,6 +401,7 @@ def main() -> int:
         try:
             let_it_see("first")
             ask_something_simple(pid)
+            stays_in_the_bar(pid)
             ask(pid)
             at_rest(pid)
             leaves(app, pid)
