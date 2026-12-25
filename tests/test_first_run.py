@@ -195,6 +195,10 @@ def test_entering_a_key_in_a_terminal_keeps_it(pc, monkeypatch, capsys):
     assert "made-up-key" not in said and not settings.settings_path().exists()
 
 
+# On a Mac a key is only added in Freefall itself: the keychain asks when another program reads what one has saved.
+ELSEWHERE = "On a Mac you add the key in Freefall" if words.IS_MAC else "Run this yourself"
+
+
 @pytest.mark.parametrize("nobody", [subprocess.DEVNULL, subprocess.PIPE])
 def test_asking_for_a_key_where_nobody_can_type_ends_at_once(nobody):
     code = "import sys; from freefall_win import first_run; sys.exit(first_run.main(['--key', 'gemini']))"
@@ -203,7 +207,7 @@ def test_asking_for_a_key_where_nobody_can_type_ends_at_once(nobody):
         [sys.executable, "-c", code], stdin=nobody, capture_output=True, text=True, timeout=30, check=False
     )
 
-    assert run.returncode == 2 and "Run this yourself" in run.stdout
+    assert run.returncode == 2 and ELSEWHERE in run.stdout
 
 
 def test_an_agent_cannot_enter_a_key(pc, monkeypatch, capsys):
@@ -211,4 +215,19 @@ def test_an_agent_cannot_enter_a_key(pc, monkeypatch, capsys):
     monkeypatch.setattr(first_run.getpass, "getpass", lambda _question: pytest.fail("asked"))
 
     assert first_run.main(["--key", "gemini"]) == 2
-    assert "Run this yourself" in capsys.readouterr().out
+    assert ELSEWHERE in capsys.readouterr().out
+
+
+def test_the_mac_speech_model_comes_from_a_version_that_is_still_there(monkeypatch):
+    """Upstream's version of it was taken off Hugging Face. The files are the same, by upstream's own hashes."""
+    from freefall.audio import local_speech
+
+    model, asked = settings.MAC_SPEECH, []
+    before = local_speech.MODELS[model]
+    monkeypatch.setitem(local_speech.MODELS, model, before)
+    monkeypatch.setattr(first_run, "speech_installed", lambda _name: False)
+    monkeypatch.setattr(local_speech, "install", lambda name, _progress: asked.append(local_speech.MODELS[name]))
+
+    first_run.install_speech(model, lambda _line: None)
+
+    assert asked[0].revision == first_run.MOVED[before.revision] and asked[0].files == before.files

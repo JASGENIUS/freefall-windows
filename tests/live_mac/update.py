@@ -84,7 +84,9 @@ def main() -> int:
     install = updates.find_install()  # asked once: the newer versions come from a folder, not from GitHub
     live.check("it came from GitHub", install.kind == updates.INSTALLED, install)
     signed = live.run("/usr/bin/codesign", "-dvvv", str(app))
-    live.opened(app)
+    if not live.opened(app):
+        live.logs()
+        return 1
     live.check("the old version runs", running() == __version__, running())
 
     change_over(app, install, NEXT, made(NEXT))

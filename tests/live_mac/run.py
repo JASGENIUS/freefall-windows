@@ -112,16 +112,44 @@ def seconds_used(pid: int) -> float:
     return float(seconds or 0) + 60 * float(minutes.split(":")[-1] or 0)
 
 
+def why_not(heard: list[Path], pid: int) -> None:
+    """All there is to know about an app that did not come up."""
+    look("not-up")
+    print("still there:", run("/bin/ps", "-o", "pid,stat,etime,command", "-p", str(pid)))
+    for path in heard:
+        print(
+            f"---- {path.name}\n{path.read_text(encoding='utf-8', errors='replace')[-6000:] if path.is_file() else '-'}"
+        )
+    for report in (Path.home() / "Library/Logs/DiagnosticReports").glob("Freefall*"):
+        print(f"---- {report.name}\n{report.read_text(encoding='utf-8', errors='replace')[:9000]}")
+    about = 'process == "Freefall" OR (eventMessage CONTAINS "io.github.jasgenius.freefall" AND messageType >= 16)'
+    said = run("/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate", about)
+    print(f"---- what macOS noted\n{said[-7000:]}")
+
+
+def logs() -> None:
+    from freefall_win import settings
+
+    for name in ("app.log", "transcript.log", "crash.log"):
+        path = settings.log_dir() / name
+        print(f"---- {name}\n{path.read_text(encoding='utf-8')[-5000:] if path.is_file() else 'not there'}")
+
+
 def opened(app: Path) -> int:
+    """Its number, or 0 when it is not up."""
     from freefall_win import settings, updates
 
     running = updates.folder() / "running.json"
     running.unlink(missing_ok=True)  # from the last time
     began = time.monotonic()
-    run("/usr/bin/open", "-n", "-a", str(app), "--args", "--ask", "a request from another program")
+    heard = [OUT / "app-out.txt", OUT / "app-err.txt"]
+    keep = ["--stdout", str(heard[0]), "--stderr", str(heard[1])]
+    run("/usr/bin/open", "-n", *keep, "-a", str(app), "--args", "--ask", "a request from another program")
     pid = wait_for(lambda: pid_of(app)) or 0
-    up = wait_for(running.is_file, 60)
-    check("the app opens", bool(pid and up), f"{time.monotonic() - began:.1f} s")
+    up = wait_for(lambda: running.is_file() or not pid_of(app), 60) and running.is_file()
+    if not check("the app opens", bool(pid and up), f"{time.monotonic() - began:.1f} s"):
+        why_not(heard, pid)
+        return 0
     time.sleep(3)
     logged = settings.log_dir() / "transcript.log"
     said = logged.read_text(encoding="utf-8") if logged.is_file() else ""
@@ -309,7 +337,7 @@ def main() -> int:
     if os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "darwin":
         print("This is only for GitHub's Macs: it types and clicks.")
         return 2
-    from freefall_win import mac_app, settings
+    from freefall_win import mac_app
 
     print(
         "macOS",
@@ -327,14 +355,15 @@ def main() -> int:
     app = mac_app.install()
     check("macOS finds the app signed", not run("/usr/bin/codesign", "--verify", "--strict", str(app)))
     if pid := opened(app):
-        let_it_see("first")
-        ask_something_simple(pid)
-        ask(pid)
-        at_rest(pid)
-        leaves(app, pid)
-    for name in ("app.log", "transcript.log", "crash.log"):
-        path = settings.log_dir() / name
-        print(f"---- {name}\n{path.read_text(encoding='utf-8')[-5000:] if path.is_file() else 'not there'}")
+        try:
+            let_it_see("first")
+            ask_something_simple(pid)
+            ask(pid)
+            at_rest(pid)
+            leaves(app, pid)
+        except Exception as exc:  # noqa: BLE001 - what it logged says why
+            check("the app stays up", False, repr(exc))
+    logs()
     if models := sys.argv[1:]:
         speech(models)
     print("problems:", problems or "none")

@@ -98,7 +98,7 @@ def test_the_brain_gets_none_of_the_users_other_credentials_either():
 
     env = brainproc.child_environment(environ, "tok", 1)
 
-    assert set(env) == {"TEMP", brainproc.OWNER_TOKEN_ENV, "FREEFALL_PORT"}
+    assert set(env) == {"TEMP", brainproc.OWNER_TOKEN_ENV, "FREEFALL_PORT", "FREEFALL_EXIT_WITH_APP"}
 
 
 def test_claude_code_is_refused_the_tools_that_would_bypass_claude():

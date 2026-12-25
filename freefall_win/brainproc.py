@@ -117,6 +117,7 @@ def child_environment(
         env[spec.key_env] = spec.key
     env[OWNER_TOKEN_ENV] = owner_token
     env["FREEFALL_PORT"] = str(port)
+    env["FREEFALL_EXIT_WITH_APP"] = "1"  # upstream's rule: the brain ends when nobody holds its standard input
     return env
 
 
@@ -171,7 +172,7 @@ def start(spec: BrainSpec, log_dir: Path, python: str | None = None) -> BrainHan
                 serve_command(python or python_executable(), port, spec),
                 env=child_environment(dict(os.environ), token, port, spec),
                 cwd=str(log_dir),
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.PIPE,  # held for as long as this app lives, and let go of by the system in a crash
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 **in_background(),

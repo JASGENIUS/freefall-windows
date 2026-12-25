@@ -5,6 +5,7 @@ Everything it does can be done again safely. Nothing is downloaded without sayin
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import getpass
 import sys
 from collections.abc import Callable
@@ -26,6 +27,9 @@ MAC_MODELS = {
     gpu_speech.SPARE: "250 MB, slower",
 }
 MODELS = MAC_MODELS if IS_MAC else PC_MODELS
+# Upstream's version of a model that was taken off Hugging Face, and one there with the same files. Upstream's hashes
+# still decide whether a file is taken.
+MOVED = {"36f28a2de19134f6ff12d6fe9da639041b92ae7f": "676e7dfc730a954fba4463b3c03611ab513fa273"}
 NO_ANSWER = f"Nobody answered. Say which with --speech: {', '.join([RECOMMENDED, *MODELS])} or {NO_SPEECH}."
 ENOUGH_CARD_BYTES = 4 * 1024**3  # the big model takes about 2.4 GB of it
 DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
@@ -95,6 +99,9 @@ def install_speech(name: str, tell: Callable[[str], None]) -> None:
             shown = percent
             tell(f"  {percent}%")
 
+    model = local_speech.MODELS.get(name)
+    if model is not None and model.revision in MOVED:
+        local_speech.MODELS[name] = dataclasses.replace(model, revision=MOVED[model.revision])
     tell(f"Downloading {name} from Hugging Face. Every file is checked against its known hash.")
     local_speech.install(name, progress)
 

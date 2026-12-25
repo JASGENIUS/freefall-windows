@@ -1,4 +1,7 @@
+import socket
+import subprocess
 import sys
+import time
 
 import pytest
 
@@ -96,3 +99,33 @@ def test_stopping_a_brain_removes_the_control_token_it_left(monkeypatch, tmp_pat
     brainproc.stop(handle)
 
     assert left_behind.parent == tmp_path / ".freefall" and not left_behind.exists()
+
+
+# An app that starts a brain and then goes away as in a crash, without a word to the brain. The brain is a stand-in that
+# keeps to upstream's rule for this, `exit_with_app`.
+CRASHES = """
+import os, sys
+from pathlib import Path
+from freefall_win import brainproc
+brain = "from freefall import cli; cli.exit_with_app(); " + sys.argv[2]
+rule = "import os; assert os.environ['FREEFALL_EXIT_WITH_APP'] == '1'; "
+brainproc.serve_command = lambda python, port, _spec: [python, "-c", rule + brain, str(port)]
+print(brainproc.start(brainproc.BrainSpec("fake:demo"), Path(sys.argv[1])).port, flush=True)
+os._exit(1)
+"""
+
+
+def test_the_brain_goes_when_the_app_is_gone(tmp_path):
+    app = subprocess.run(
+        [sys.executable, "-c", CRASHES, str(tmp_path), LISTEN], capture_output=True, text=True, timeout=60, check=False
+    )
+    port = int(app.stdout)  # it was up
+
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        with socket.socket() as knock:
+            knock.settimeout(1)
+            if knock.connect_ex(("127.0.0.1", port)):
+                return
+        time.sleep(0.1)
+    pytest.fail("the brain is still there")
