@@ -168,6 +168,7 @@ class Shape(QWidget):
             self.show()
             desk.hide_from_capture(int(self.winId()))
             desk.set_click_through(int(self.winId()), True)
+            self._make_room(size)  # macOS puts a window that was never shown below the menu bar
         self._grow.stop()
         if desk.animations_on():
             self._comes = who.grab() if who is not None else None

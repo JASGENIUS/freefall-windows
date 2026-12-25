@@ -252,6 +252,8 @@ class FloatingPanel(QWidget):
             marks.set_ink(theme.NOTCH.ink)
             self.ears = Ears(Chute(EAR_CHUTE), marks)
             self._outer.insertWidget(0, self.ears)
+        for part in (self, *self.findChildren(QWidget)):  # or Qt moves all of it down, out of the way of the notch
+            part.setAttribute(Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
         self.ears.setVisible(in_notch)
         self.chute.setVisible(not in_notch)
         self.panel.show()

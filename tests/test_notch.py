@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, QRectF
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
 from freefall_win import settings
@@ -409,3 +409,34 @@ def test_a_line_that_was_cleared_does_not_come_back_with_another_notch(shape, sh
     card.show_result("Done", "Sorted.", "done")
 
     assert card.step.text() == ""
+
+
+# ------------------------------------------------------------------ what macOS and Qt do around a real notch
+def test_macos_pushing_the_shape_below_the_menu_bar_does_not_leave_it_there(shape, show, monkeypatch):
+    """The first time a window is shown, macOS puts it below the menu bar, wherever it was meant to be."""
+    show_it = Shape.show
+
+    def shown_too_low(self):
+        show_it(self)
+        self.move(self.x(), 33)
+
+    monkeypatch.setattr(Shape, "show", shown_too_low)
+    card = show(Hud())
+
+    card.show_listening()
+
+    assert shape.y() == 0 and card.y() == 0
+
+
+def test_qt_does_not_move_anything_out_of_the_way_of_the_notch(shape, show):
+    """It would push all of it 32 down: the parachute hung below the notch, and words were cut in half."""
+    bar, card, sign = show(PromptBar()), show(Hud()), show(ListeningPill())
+    bar.open(MACBOOK)
+    bar.show_note("Something to say.")
+    card.show_confirm("c1", "Move 14 files to the Trash", 42)
+    sign.show_state(AWAKE, "freefall")
+    sign.present(MACBOOK)
+
+    moved = Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea
+    parts = [part for window in (bar, card, sign) for part in (window, *window.findChildren(QWidget))]
+    assert len(parts) > 30 and [part for part in parts if part.testAttribute(moved)] == []
