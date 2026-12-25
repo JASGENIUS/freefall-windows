@@ -100,15 +100,13 @@ class _HotKey:
 
     def __init__(self) -> None:
         self.on_press: Callable[[], None] = lambda: None
-        self.held, self.late = False, 0.0
+        self.held = False
         self._reference = ctypes.c_void_p()
         self._handler: Any = None
 
     def _heard(self, _next: int, event: int, _data: int) -> int:
         self.held = _carbon.GetEventKind(ctypes.c_void_p(event)) == HOTKEY_PRESSED
         if self.held:
-            _carbon.GetEventTime.restype = _carbon.GetCurrentEventTime.restype = ctypes.c_double
-            self.late = _carbon.GetCurrentEventTime() - _carbon.GetEventTime(ctypes.c_void_p(event))
             self.on_press()
         return 0
 
@@ -180,12 +178,6 @@ def register_hotkey(hotkey_id: int, modifiers: int, key: int) -> bool:
 
 def unregister_hotkey(_hotkey_id: int) -> None:
     _hotkey.let_go()
-
-
-def really_down() -> str:
-    """Temporary: what macOS knows about the key, and how old the press was when it got here."""
-    states = [Quartz.CGEventSourceKeyState(source, 49) for source in (0, 1)]
-    return f"macOS says down {states}, press was {1000 * _hotkey.late:.0f} ms old"
 
 
 def key_is_down(_key: int) -> bool:

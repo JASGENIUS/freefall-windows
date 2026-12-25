@@ -178,6 +178,7 @@ def stays_in_the_bar(pid: int) -> None:
     """Letters typed as soon as the bar is there. None may reach the window behind it, however often it is opened."""
     reached = []
     for pause in (0.5, 0.2, 0.1, 0.05, 0.0):
+        wait_for(lambda: not windows_of(pid), 15)  # a card that goes away is not the bar coming
         before = windows_of(pid)
         tap(SPACE, CTRL)
         wait_for(lambda before=before: windows_of(pid) != before, 10)

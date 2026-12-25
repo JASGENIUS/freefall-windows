@@ -29,6 +29,7 @@ transcript.setLevel(logging.INFO)
 VOICE_ERROR = "voice"
 HOTKEY_POLL_MS = 25
 TALK_AFTER_S = 0.30  # holding the shortcut this long starts push to talk
+MOST_HELD_A_POLL_S = 3 * HOTKEY_POLL_MS / 1000  # after standing still, nobody knows how long the key was down
 HEARD = "heard"  # internal event: speech became text
 AUDIO = "audio"  # always listening: something was said
 WORDS = "words"  # always listening: what it was, as text
@@ -50,7 +51,8 @@ class SpeechControl:
         self._awake = False  # the wake word was said: what is said needs none, until "goodbye"
         self._meanwhile = steering.Meanwhile()  # said while a request was running, and what waits to go next
         self._spoken_due = ""  # the next one, in the moment between the last one ending and it starting
-        self._hotkey_down_at = 0.0
+        self._held_s = 0.0  # how long the shortcut has been down, as far as anyone looked
+        self._held_seen_at = 0.0
         self._hotkey_timer = self._timer(HOTKEY_POLL_MS, self._poll_hotkey)
         self._pill_timer = self._timer(PILL_SYNC_MS, self._sync_pill)
         self._listener_check = self._timer(LISTENER_CHECK_MS, self._check_listener)
@@ -63,15 +65,17 @@ class SpeechControl:
 
     # ------------------------------------------------------------- shortcut
     def _hotkey_pressed(self) -> None:
-        self._hotkey_down_at = time.monotonic()
-        self._polls = [0.0]  # temporary
+        self._held_s, self._held_seen_at = 0.0, time.monotonic()
         self._hotkey_timer.start()
 
     def _poll_hotkey(self) -> None:
         held = desk.key_is_down(self._hotkey_key)
-        self._polls.append(time.monotonic() - self._hotkey_down_at)
+        if held:
+            now = time.monotonic()
+            self._held_s += min(now - self._held_seen_at, MOST_HELD_A_POLL_S)
+            self._held_seen_at = now
         if held and not self.recorder.recording and self._may_talk():
-            if time.monotonic() - self._hotkey_down_at >= TALK_AFTER_S:
+            if self._held_s >= TALK_AFTER_S:
                 self._start_talking()
             return
         if held:
@@ -80,7 +84,7 @@ class SpeechControl:
         if self.recorder.recording:
             log.info("shortcut: let go after talking")
             self._finish_talking()
-        elif self.hud.asking and time.monotonic() - self._hotkey_down_at >= TALK_AFTER_S:
+        elif self.hud.asking and self._held_s >= TALK_AFTER_S:
             log.info("shortcut: held while a question is up, ignored")  # they meant to talk, not to stop
         elif self._busy:
             log.info("shortcut: tap, stops the task")
@@ -110,9 +114,6 @@ class SpeechControl:
             self.recorder.start()
         except voice.VoiceError as exc:
             log.info("shortcut: held, but nobody can talk: %s", exc)
-            log.info(
-                "shortcut: polls %s, %s", [round(1000 * at) for at in self._polls], getattr(desk, "really_down", str)()
-            )
             self._hotkey_timer.stop()
             self._back_from_talking(str(exc))
             return

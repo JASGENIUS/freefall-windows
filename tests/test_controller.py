@@ -725,13 +725,35 @@ def test_a_tap_while_a_task_runs_stops_it(world, monkeypatch):
     assert ("stop_task",) in ctl._runner.calls and not ctl.prompt.isVisible()
 
 
+def hold(ctl, world, seconds=0.5):
+    """The shortcut stays down, and Freefall looks every now and then."""
+    for _ in range(round(seconds / 0.025)):
+        world.now += 0.025
+        ctl._poll_hotkey()
+
+
+def test_a_tap_while_freefall_stands_still_is_not_taken_for_talking(world, monkeypatch):
+    """On a Mac the release is only known once it is handled, and that is after the look that was due meanwhile."""
+    ctl = make(world, monkeypatch)
+    world.key_down = True
+    ctl._hotkey_pressed()
+    hold(ctl, world, 0.05)
+
+    world.now += 2.0
+    ctl._poll_hotkey()
+    recording = ctl.recorder.recording
+    world.key_down = False
+    ctl._poll_hotkey()
+
+    assert not recording and ctl.prompt.isVisible()
+
+
 def hold_and_release(ctl, world):
     world.key_down = True
     ctl._hotkey_pressed()
-    ctl._poll_hotkey()  # not held long enough yet
+    hold(ctl, world, 0.25)  # not long enough yet
     early = ctl.recorder.recording
-    world.now += 0.5
-    ctl._poll_hotkey()
+    hold(ctl, world, 0.25)
     listening = (ctl.recorder.recording, ctl.hud.state.text())
     ctl._poll_hotkey()  # still held: keeps recording
     world.key_down = False
@@ -1886,8 +1908,7 @@ def talk(world, monkeypatch):
         )
         world.key_down = True
         ctl._hotkey_pressed()
-        world.now += 0.5
-        ctl._poll_hotkey()
+        hold(ctl, world)
         during()
         QApplication.processEvents()
         world.key_down = False
