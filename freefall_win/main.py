@@ -57,7 +57,10 @@ def keep_crash_reports() -> None:
     sys.excepthook = report
     threading.excepthook = lambda args: report(args.exc_type, args.exc_value, args.exc_traceback)
     crash_file = (settings.log_dir() / "crash.log").open("a", encoding="utf-8")
-    faulthandler.enable(file=crash_file)
+    try:
+        faulthandler.enable(file=crash_file)
+    except (OSError, RuntimeError) as exc:  # macOS 15 can refuse the memory for it. Its own crash reports still work
+        log.info("hard crashes are not kept in crash.log: %s", exc)
     log.info("started")
 
 

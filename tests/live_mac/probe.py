@@ -8,6 +8,15 @@ import time
 
 import run as live
 
+ESCAPE = 53
+TRIES = (("open TextEdit", 0.01, 0), ("open Notes", 0.01, 0.5), ("open Calculator", 0.06, 0), ("undo", 0.01, 0))
+
+
+def typed(text: str, gap: float) -> None:
+    for letter in text:
+        live.type_text(letter)
+        time.sleep(gap)
+
 
 def value_of(element: object, name: str) -> object:
     import ApplicationServices as Access
@@ -47,15 +56,18 @@ def main() -> int:
     live.let_it_see("first")
     live.shortcut(pid)
     print("bar open  |", focus(pid))
-    live.tap(0)  # the key A
-    time.sleep(0.5)
-    print("key A     |", focus(pid))
-    live.type_text("bcd")
-    time.sleep(0.5)
-    print("text bcd  |", focus(pid))
-    live.tap(live.RETURN)
-    time.sleep(3)
-    print("return    |", focus(pid), "|", live.windows_of(pid), "| still there:", live.pid_of(app) == pid)
+    live.tap(ESCAPE)
+    time.sleep(1)
+    for text, gap, pause in TRIES:
+        live.shortcut(pid)
+        typed(text, gap)
+        time.sleep(pause)
+        before = focus(pid)
+        live.tap(live.RETURN)
+        time.sleep(2)
+        print(f"{text!r}, {gap} s apart, {pause} s before Return | {before} | after: {focus(pid)}", flush=True)
+        live.tap(ESCAPE)
+        time.sleep(2)
     live.logs()
 
     print("==== the same into TextEdit")
