@@ -248,6 +248,7 @@ def type_text(text: str) -> None:
         for down in (True, False):
             event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
             Quartz.CGEventKeyboardSetUnicodeString(event, 1, letter)
+            Quartz.CGEventSetFlags(event, 0)  # or macOS 26 takes Ctrl, from the shortcut before, as still held
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
         time.sleep(0.01)
 
