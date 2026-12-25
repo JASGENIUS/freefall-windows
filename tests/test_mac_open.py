@@ -1,5 +1,7 @@
 """Opening something by its name on a Mac. The folders are made for the test, and nothing is opened."""
 
+from pathlib import Path
+
 import pytest
 from fakes import Brain, FakeCapturer, FakeExecutor, brain_says, install
 from test_session import results, run
@@ -158,3 +160,26 @@ def test_nothing_waits_for_an_app_on_the_thread_that_listens(monkeypatch):
     run(Brain(script), mode=protocol.MODE_DRIVE)
 
     assert len(on) == 2 and on[0] is not on[1]
+
+
+def test_a_folder_that_may_not_be_looked_into_is_not_found(tmp_path, monkeypatch):
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    look = Path.exists
+
+    def refuse(self, **options):
+        if self.parent == closed:
+            raise PermissionError(13, "Permission denied", str(self))
+        return look(self, **options)
+
+    monkeypatch.setattr(Path, "exists", refuse)
+    assert mac_open.find("~/closed", home=tmp_path) is None
+
+
+def test_a_folder_is_judged_by_where_it_really_is(tmp_path, monkeypatch):
+    app, disguise = tmp_path / "Tool.app", tmp_path / "Papers"
+    app.mkdir()
+    disguise.mkdir()
+    really = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, **options: app if self == disguise else really(self, **options))
+    assert mac_open.find("~/Papers", home=tmp_path) is None

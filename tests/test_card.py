@@ -1,4 +1,6 @@
-from freefall_win.report import outcome, recipient_question
+from freefall_win import events
+from freefall_win.events import UiEvent
+from freefall_win.report import log_line, outcome, recipient_question
 from freefall_win.ui.hud import HIDE_BASE_MS, HIDE_MAX_MS, hide_delay_ms
 
 
@@ -41,3 +43,13 @@ def test_a_problem_matters_more_than_the_plan_note():
     result = outcome("", "Codex error: usage limit", False, planned_only=True)
 
     assert result.label == "Problem"
+
+
+def test_a_simple_request_that_fails_stays_out_of_the_log():
+    failed = UiEvent(
+        events.ERROR, "\u201copen https://a.example/reset?token=abc\u201d did not run: stopped", {"code": "instant"}
+    )
+    line = log_line(failed)
+    assert "token" not in line and "a.example" not in line
+    assert line.startswith("error") and "instant" in line
+    assert "no picture" in log_line(UiEvent(events.ERROR, "no picture of the screen", {"code": "screen"}))

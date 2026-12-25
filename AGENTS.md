@@ -180,6 +180,7 @@ The logs are in `~/Library/Logs/Freefall for Mac`. To remove it, after the user 
 - The same goes for the key in the phone's code. Whoever passes `phone_server.py` can use the PC, so a change there needs a test that shows who is kept out. No test runs Tailscale: `no_tailscale` in `tests/conftest.py` sees to that.
 - Freefall refuses to use a Claude plan as its built-in planner. Leave that refusal in place. Claude Code drives Freefall through its MCP tools instead.
 - Raise `__version__` in `freefall_win/__init__.py` with every change to the app. A push to `main` that passes the tests becomes a release, and every installed Freefall changes over to it within about an hour, with nobody in between. `scripts/check_version.py` says whether the version has to go up.
+  - The tests run on Windows and on a Mac, and a release waits for both. GitHub's Macs can be hard to get: a job may wait for a long time or be cancelled. Then nothing is released until somebody asks again with `gh run rerun <run> --failed`.
 - Installed copies rely on some things of the version they change to. If one of these goes, no copy can update to it, or each one goes back to the old version:
   - `python -m freefall_win.selftest` ends with `freefall-win <version> works`.
   - The app starts with `--by-update-helper`, and writes its version to `running.json` once it is up (`updates.say_running`).

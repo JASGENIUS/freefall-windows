@@ -70,17 +70,23 @@ def find(name: str, home: Path | None = None, places: Iterable[str] = APP_FOLDER
         return Target(LINK, link) if link_error(link) is None else None
     if name.startswith(("/", "~")):
         path = home / name[2:] if name == "~" or name.startswith("~/") else Path(name)
-        return Target(FOLDER, str(path)) if _is_plain_folder(path) else None
+        return _plain_folder(path)
     folder = FOLDERS.get(name.casefold())
-    if folder is not None and _is_plain_folder(home / folder):
-        return Target(FOLDER, str(home / folder))
-    there = _apps([*places, str(home / "Applications")])
-    app = _called(name, there, lambda path: path.stem) or _called(name, there, _shown_name)
+    if folder is not None and (there := _plain_folder(home / folder)):
+        return there
+    apps = _apps([*places, str(home / "Applications")])
+    app = _called(name, apps, lambda path: path.stem) or _called(name, apps, _shown_name)
     return Target(APP, str(app)) if app else None
 
 
-def _is_plain_folder(path: Path) -> bool:
-    return path.is_dir() and not path.suffix and not (path / "Contents").exists()
+def _plain_folder(path: Path) -> Target | None:
+    """That folder, unless it is an app or another bundle, by its real name. One we may not look into is not found."""
+    try:
+        path = path.resolve()
+        plain = path.is_dir() and not path.suffix and not (path / "Contents").exists()
+    except (OSError, RuntimeError, ValueError):  # not ours to read, links in a circle, or no name for a folder at all
+        return None
+    return Target(FOLDER, str(path)) if plain else None
 
 
 def _apps(places: Iterable[str]) -> list[Path]:

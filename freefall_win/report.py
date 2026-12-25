@@ -18,6 +18,7 @@ LOGGED_TEXT = frozenset(
     {events.CONNECTED, events.CLOSED, events.LABEL, events.ERROR, events.STOPPED, events.PAUSED, events.DECIDED}
 )
 LOGGED_REASON_CHARS = 80
+QUOTES_THE_USER = "instant"  # the code of an error whose text starts with what the user asked for
 PLANNED_ONLY = "Watch mode: nothing was clicked or typed. Switch to Act on the prompt bar to have it done."
 CONFIRMATIONS_QUESTION = (
     "Freefall will stop asking before steps it finds risky, such as pressing Enter where that could send "
@@ -52,6 +53,8 @@ def outcome(answer: str, problem: str, stopped: bool, planned_only: bool = False
 
 def log_line(event: UiEvent) -> str:
     """What the log keeps of an event: its kind, and its text only when that cannot be private."""
+    if event.data.get("code") == QUOTES_THE_USER:
+        return f"{event.kind} [{QUOTES_THE_USER}] ({len(event.text)} chars)"
     if event.kind in LOGGED_TEXT:
         reason = str(event.data.get("reason") or "")[:LOGGED_REASON_CHARS]  # an error from Windows, not user text
         return f"{event.kind} {event.text[:LOGGED_CHARS]}{f' [{reason}]' if reason else ''}".replace("\n", " ")
