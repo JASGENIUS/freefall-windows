@@ -48,6 +48,9 @@ jobs:
           "$(uv tool dir)/freefall-win/bin/python" -I -X utf8 -m freefall_win.selftest
           "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
           codesign --verify --strict "$HOME/Applications/Freefall for Mac.app"
+      - name: Opened as an app, it does what it is asked
+        run: |
+          "$(uv tool dir)/freefall-win/bin/python" -u tests/live_mac/run.py
       - name: The program inside the app is the one its source says
         run: uv tool run --from ziglang==0.17.1 --python 3.12 python scripts/build_launcher.py --check
 
