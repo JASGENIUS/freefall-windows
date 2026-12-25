@@ -110,7 +110,9 @@ class SpeechControl:
             self.recorder.start()
         except voice.VoiceError as exc:
             log.info("shortcut: held, but nobody can talk: %s", exc)
-            log.info("shortcut: polls %s, %s", [round(1000 * at) for at in self._polls], getattr(desk, "really_down", str)())
+            log.info(
+                "shortcut: polls %s, %s", [round(1000 * at) for at in self._polls], getattr(desk, "really_down", str)()
+            )
             self._hotkey_timer.stop()
             self._back_from_talking(str(exc))
             return

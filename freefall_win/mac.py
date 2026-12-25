@@ -100,7 +100,7 @@ class _HotKey:
 
     def __init__(self) -> None:
         self.on_press: Callable[[], None] = lambda: None
-        self.held = False
+        self.held, self.late = False, 0.0
         self._reference = ctypes.c_void_p()
         self._handler: Any = None
 

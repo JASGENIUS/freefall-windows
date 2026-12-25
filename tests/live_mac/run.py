@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -192,37 +193,30 @@ def stays_in_the_bar(pid: int) -> None:
     check("what is typed into the bar stays there", not reached, reached or f"5 times, {in_front()} is back in front")
 
 
-def tapped(pid: int, rounds: int) -> None:
-    """Temporary: a short tap a few seconds after a simple request, over and over. What is it taken for?"""
+def a_tap_is_a_tap(pid: int) -> None:
+    """Freefall stands still for a moment while the shortcut is tapped, as on a Mac with a lot to do. The key was up
+    again long before it could be meant for talking."""
     from freefall_win import settings
 
     log = settings.log_dir() / "app.log"
-    taken: dict[str, int] = {}
-    for number in range(rounds):
+    taken = []
+    for _ in range(5):
         tap(ESCAPE)
-        run("/usr/bin/pkill", "-x", "TextEdit")
-        wait_for(lambda: not windows_of(pid), 12)
-        before = windows_of(pid)
-        tap(SPACE, CTRL)
-        wait_for(lambda before=before: windows_of(pid) != before, 5)
-        time.sleep(0.5)
-        type_text("open TextEdit")
-        tap(RETURN)
-        wait_for(lambda: in_front() == "TextEdit", 20)
-        time.sleep(3 if number % 2 else 1)
-        look("round")
+        wait_for(lambda: not windows_of(pid), 15)
         size = log.stat().st_size
-        tap(SPACE, CTRL)
+        press(SPACE, CTRL, down=True)
+        time.sleep(0.05)
+        os.kill(pid, signal.SIGSTOP)
+        press(SPACE, CTRL, down=False)
+        time.sleep(0.6)
+        os.kill(pid, signal.SIGCONT)
         wait_for(lambda size=size: "shortcut:" in log.read_text(encoding="utf-8")[size:], 3)
-        time.sleep(0.1)
-        new = [line for line in log.read_text(encoding="utf-8")[size:].splitlines() if "shortcut:" in line]
-        what = new[0].partition("shortcut: ")[2][:30] if new else "nothing at all"
-        taken[what] = taken.get(what, 0) + 1
-        if "opens the bar" not in what:
-            print(number, windows_of(pid), in_front(), new, flush=True)
-    print("taps taken for:", taken, flush=True)
+        time.sleep(0.3)
+        new = log.read_text(encoding="utf-8")[size:].splitlines()
+        taken.append([line.partition("shortcut: ")[2] for line in new if "shortcut:" in line])
     tap(ESCAPE)
-    time.sleep(1)
+    wait_for(lambda: not windows_of(pid), 15)
+    check("a tap is not taken for talking", all(each == ["tap, opens the bar"] for each in taken), taken)
 
 
 def ask(pid: int) -> None:
@@ -306,13 +300,17 @@ def click(x: float, y: float) -> None:
         time.sleep(0.1)
 
 
-def tap(key: int, flags: int = 0) -> None:
+def press(key: int, flags: int, *, down: bool) -> None:
     import Quartz
 
+    event = Quartz.CGEventCreateKeyboardEvent(None, key, down)
+    Quartz.CGEventSetFlags(event, flags)
+    Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+
+def tap(key: int, flags: int = 0) -> None:
     for down in (True, False):
-        event = Quartz.CGEventCreateKeyboardEvent(None, key, down)
-        Quartz.CGEventSetFlags(event, flags)
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        press(key, flags, down=down)
         time.sleep(0.05)
 
 
@@ -435,7 +433,7 @@ def main() -> int:
             let_it_see("first")
             ask_something_simple(pid)
             stays_in_the_bar(pid)
-            tapped(pid, 40)
+            a_tap_is_a_tap(pid)
             ask(pid)
             at_rest(pid)
             leaves(app, pid)
