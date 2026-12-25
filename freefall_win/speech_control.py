@@ -64,10 +64,12 @@ class SpeechControl:
     # ------------------------------------------------------------- shortcut
     def _hotkey_pressed(self) -> None:
         self._hotkey_down_at = time.monotonic()
+        self._polls = [0.0]  # temporary
         self._hotkey_timer.start()
 
     def _poll_hotkey(self) -> None:
         held = desk.key_is_down(self._hotkey_key)
+        self._polls.append(time.monotonic() - self._hotkey_down_at)
         if held and not self.recorder.recording and self._may_talk():
             if time.monotonic() - self._hotkey_down_at >= TALK_AFTER_S:
                 self._start_talking()
@@ -108,6 +110,7 @@ class SpeechControl:
             self.recorder.start()
         except voice.VoiceError as exc:
             log.info("shortcut: held, but nobody can talk: %s", exc)
+            log.info("shortcut: polls %s, %s", [round(1000 * at) for at in self._polls], getattr(desk, "really_down", str)())
             self._hotkey_timer.stop()
             self._back_from_talking(str(exc))
             return

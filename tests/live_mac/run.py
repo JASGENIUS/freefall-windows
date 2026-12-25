@@ -192,32 +192,37 @@ def stays_in_the_bar(pid: int) -> None:
     check("what is typed into the bar stays there", not reached, reached or f"5 times, {in_front()} is back in front")
 
 
-def tapped(pid: int, rounds: int, busy: bool) -> None:
-    """Temporary: a short tap, over and over. What does Freefall take each one for?"""
+def tapped(pid: int, rounds: int) -> None:
+    """Temporary: a short tap a few seconds after a simple request, over and over. What is it taken for?"""
     from freefall_win import settings
 
     log = settings.log_dir() / "app.log"
-    others = [subprocess.Popen(["/usr/bin/yes"], stdout=subprocess.DEVNULL) for _ in range(12 if busy else 0)]
     taken: dict[str, int] = {}
-    try:
-        for number in range(rounds):
-            if number % 5 == 0:
-                run("/usr/bin/open", "-a", ("TextEdit", "Calculator", "Finder")[number // 5 % 3])
-            wait_for(lambda: not windows_of(pid), 12)
-            size = log.stat().st_size
-            tap(SPACE, CTRL)
-            wait_for(lambda size=size: "shortcut:" in log.read_text(encoding="utf-8")[size:], 3)
-            new = [line for line in log.read_text(encoding="utf-8")[size:].splitlines() if "shortcut:" in line]
-            what = " + ".join(line.partition("shortcut: ")[2] for line in new) or "nothing at all"
-            taken[what] = taken.get(what, 0) + 1
-            if "opens the bar" not in what:
-                print(number, what, windows_of(pid), in_front(), new, flush=True)
-            tap(ESCAPE)
-            time.sleep(0.2)
-    finally:
-        for other in others:
-            other.kill()
-    print(f"taps taken for, {'busy' if busy else 'quiet'} Mac:", taken, flush=True)
+    for number in range(rounds):
+        tap(ESCAPE)
+        run("/usr/bin/pkill", "-x", "TextEdit")
+        wait_for(lambda: not windows_of(pid), 12)
+        before = windows_of(pid)
+        tap(SPACE, CTRL)
+        wait_for(lambda before=before: windows_of(pid) != before, 5)
+        time.sleep(0.5)
+        type_text("open TextEdit")
+        tap(RETURN)
+        wait_for(lambda: in_front() == "TextEdit", 20)
+        time.sleep(3 if number % 2 else 1)
+        look("round")
+        size = log.stat().st_size
+        tap(SPACE, CTRL)
+        wait_for(lambda size=size: "shortcut:" in log.read_text(encoding="utf-8")[size:], 3)
+        time.sleep(0.1)
+        new = [line for line in log.read_text(encoding="utf-8")[size:].splitlines() if "shortcut:" in line]
+        what = new[0].partition("shortcut: ")[2][:30] if new else "nothing at all"
+        taken[what] = taken.get(what, 0) + 1
+        if "opens the bar" not in what:
+            print(number, windows_of(pid), in_front(), new, flush=True)
+    print("taps taken for:", taken, flush=True)
+    tap(ESCAPE)
+    time.sleep(1)
 
 
 def ask(pid: int) -> None:
@@ -430,8 +435,7 @@ def main() -> int:
             let_it_see("first")
             ask_something_simple(pid)
             stays_in_the_bar(pid)
-            tapped(pid, 40, busy=False)
-            tapped(pid, 60, busy=True)
+            tapped(pid, 40)
             ask(pid)
             at_rest(pid)
             leaves(app, pid)
