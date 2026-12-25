@@ -107,9 +107,11 @@ class SpeechControl:
                 raise voice.VoiceError(problem)
             self.recorder.start()
         except voice.VoiceError as exc:
+            log.info("shortcut: held, but nobody can talk: %s", exc)
             self._hotkey_timer.stop()
             self._back_from_talking(str(exc))
             return
+        log.info("shortcut: held, talking")
         self.listener.pause(True)  # push to talk has the microphone: do not hear it twice
         self.prompt.close_bar()
         self.hud.set_screen(self._screen_rect())

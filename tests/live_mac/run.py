@@ -192,6 +192,34 @@ def stays_in_the_bar(pid: int) -> None:
     check("what is typed into the bar stays there", not reached, reached or f"5 times, {in_front()} is back in front")
 
 
+def tapped(pid: int, rounds: int, busy: bool) -> None:
+    """Temporary: a short tap, over and over. What does Freefall take each one for?"""
+    from freefall_win import settings
+
+    log = settings.log_dir() / "app.log"
+    others = [subprocess.Popen(["/usr/bin/yes"], stdout=subprocess.DEVNULL) for _ in range(12 if busy else 0)]
+    taken: dict[str, int] = {}
+    try:
+        for number in range(rounds):
+            if number % 5 == 0:
+                run("/usr/bin/open", "-a", ("TextEdit", "Calculator", "Finder")[number // 5 % 3])
+            wait_for(lambda: not windows_of(pid), 12)
+            size = log.stat().st_size
+            tap(SPACE, CTRL)
+            wait_for(lambda size=size: "shortcut:" in log.read_text(encoding="utf-8")[size:], 3)
+            new = [line for line in log.read_text(encoding="utf-8")[size:].splitlines() if "shortcut:" in line]
+            what = " + ".join(line.partition("shortcut: ")[2] for line in new) or "nothing at all"
+            taken[what] = taken.get(what, 0) + 1
+            if "opens the bar" not in what:
+                print(number, what, windows_of(pid), in_front(), new, flush=True)
+            tap(ESCAPE)
+            time.sleep(0.2)
+    finally:
+        for other in others:
+            other.kill()
+    print(f"taps taken for, {'busy' if busy else 'quiet'} Mac:", taken, flush=True)
+
+
 def ask(pid: int) -> None:
     """Something a model has to plan. The stand-in answers with the lines in the request."""
     shortcut(pid)
@@ -402,6 +430,8 @@ def main() -> int:
             let_it_see("first")
             ask_something_simple(pid)
             stays_in_the_bar(pid)
+            tapped(pid, 40, busy=False)
+            tapped(pid, 60, busy=True)
             ask(pid)
             at_rest(pid)
             leaves(app, pid)
