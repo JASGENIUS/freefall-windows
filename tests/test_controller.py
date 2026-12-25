@@ -103,6 +103,9 @@ class FakeRecorder:
             raise controller_module.voice.VoiceError(self.fail)
         self.recording = True
 
+    def level(self):
+        return 0.5
+
     def stop(self):
         was, self.recording = self.recording, False
         return self.pcm if was else b""
@@ -167,6 +170,7 @@ class World:
         self.key_down, self.now, self.hotkey_free = False, 100.0, True
         self.stopped_brains, self.quits, self.heard = [], 0, None
         self.not_allowed = ""  # why the system would not let a request run
+        self.speech = []  # what the speech model was told
 
 
 @pytest.fixture
@@ -197,6 +201,8 @@ def world(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(controller_module.voice, "Recorder", FakeRecorder)
     monkeypatch.setattr(controller_module.voice, "Listener", FakeListener)
     monkeypatch.setattr(controller_module.voice, "warm", lambda _model: None)
+    monkeypatch.setattr(controller_module.voice, "wake", lambda _model: world.speech.append("wake"))
+    monkeypatch.setattr(controller_module.voice, "rest", lambda: world.speech.append("rest"))
     monkeypatch.setattr(controller_module.voice, "speech_problem", lambda _model: None)
     monkeypatch.setattr(controller_module, "ClaudeRun", FakeClaude)
     monkeypatch.setattr(controller_module, "SessionRunner", FakeRunner)
@@ -714,6 +720,36 @@ def test_a_tap_opens_the_bar_and_a_second_tap_closes_it(world, monkeypatch):
     tap(ctl, world)
 
     assert opened and not ctl.prompt.isVisible() and not ctl._hotkey_timer.isActive()
+
+
+def test_the_speech_model_rests_after_a_quiet_while_and_is_there_again_for_the_next_words(world, monkeypatch):
+    monkeypatch.setattr(controller_module.desk, "SPEECH_RESTS_AFTER_S", 300)
+    ctl = make(world, monkeypatch)
+    ctl._speech_waits = True
+    ctl._load_speech()
+    loaded = ctl._rest_timer.isActive(), ctl._rest_timer.isSingleShot(), ctl._rest_timer.interval()
+
+    ctl._rest_speech()
+    rested = list(world.speech)
+    tap(ctl, world)  # typing needs no speech
+    typed = list(world.speech)
+    ctl.prompt.close_bar()
+    world.key_down = True
+    ctl._hotkey_pressed()
+    hold(ctl, world)
+    ctl._rest_speech()  # not while somebody speaks
+
+    assert loaded == (True, True, 300_000)
+    assert rested == typed == ["rest"] and world.speech == ["rest", "wake"] and ctl._rest_timer.isActive()
+
+
+def test_the_speech_model_stays_while_freefall_always_listens(world, monkeypatch):
+    monkeypatch.setattr(controller_module.desk, "SPEECH_RESTS_AFTER_S", 300)
+    ctl = make(world, monkeypatch, LISTENING)
+
+    ctl._rest_speech()
+
+    assert world.speech == [] and ctl._rest_timer.isActive()
 
 
 def test_a_tap_while_a_task_runs_stops_it(world, monkeypatch):

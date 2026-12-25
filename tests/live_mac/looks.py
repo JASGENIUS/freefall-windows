@@ -6,12 +6,15 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 from freefall_win import api_keys, model_lists, protocol, settings
 from freefall_win.system import desk
 
 SCREEN = QRect(0, 0, 1440, 900)
+MACBOOK, NOTCH = QRect(0, 33, 1512, 949), (663.5, 0.0, 185.0, 32.0)  # measured on one with a 14 inch screen
+SEEN = QRect(376, 0, 760, 260)  # the part of that screen in the pictures
 NOT_SHOWN = Qt.WidgetAttribute.WA_DontShowOnScreen
 
 
@@ -59,6 +62,68 @@ def draw(out: Path, mode: Qt.ColorScheme) -> None:
     save(menu.menu, "menu")
 
 
+def draw_in_notch(out: Path) -> None:
+    """The same windows on a MacBook, wherever this runs: the notch is made up."""
+    from freefall_win.ui import listening_pill, notch
+    from freefall_win.ui.hud import Hud
+    from freefall_win.ui.prompt_bar import PromptBar
+
+    app = QApplication.instance()
+    desk.notches = lambda: [NOTCH]
+    shape = notch.Shape.shared()
+    shape.setAttribute(NOT_SHOWN)
+
+    def save(window: QWidget, what: str) -> None:
+        app.processEvents()
+        picture = QPixmap(SEEN.size() * 2)
+        picture.setDevicePixelRatio(2)
+        picture.fill(QColor("#9AA7AD"))
+        painter = QPainter(picture)
+        painter.fillRect(0, 0, SEEN.width(), 33, QColor("#C4CCD0"))
+        for each in (shape, window):
+            painter.drawPixmap(each.pos() - SEEN.topLeft(), each.grab())
+        painter.end()
+        picture.save(str(out / f"notch-{what}.png"))
+        window.hide()
+
+    current = settings.Settings(planner="claude", mode=protocol.MODE_DRIVE, drive_consent=True)
+    bar, card, sign = PromptBar(), Hud(), listening_pill.ListeningPill()
+    for window in (bar, card, sign):
+        window.setAttribute(NOT_SHOWN)
+    bar.show_settings(current)
+    bar.open(MACBOOK)
+    save(bar, "ask")
+    bar.open(MACBOOK)
+    bar.field.setText("sort my downloads by date")
+    save(bar, "typed")
+    card.set_screen(MACBOOK)
+    card.show_busy("Thinking")
+    card.show_step("sort my downloads by date")
+    save(card, "first-task")
+    card._told()
+    card.show_busy("Thinking")
+    card.show_action("Clicking", 3)
+    save(card, "working")
+    card.show_busy("Paused")
+    card.show_step("You are using the mouse. Freefall goes on when you stop.")
+    save(card, "paused")
+    card.show_listening()
+    save(card, "talking")
+    card.show_confirm("c", "Move 14 files from Downloads to the Trash", 42)
+    save(card, "question")
+    card.show_result("Done", "Your downloads are sorted by date. The newest is a PDF from this morning.", "done")
+    save(card, "done")
+    card.show_result("Not allowed yet", "macOS does not let Freefall see the screen yet.", "wait")
+    save(card, "long-title")
+    card.clear()
+    card.show_result("Stopped", "", "idle")
+    save(card, "stopped")
+    for state in (listening_pill.IDLE, listening_pill.AWAKE, listening_pill.MISSED):
+        sign.show_state(state, "freefall")
+        sign.present(MACBOOK)
+        save(sign, f"listening-{state}")
+
+
 def main() -> None:
     from freefall_win.ui import theme
 
@@ -71,6 +136,7 @@ def main() -> None:
     print(app.platformName(), app.font().family())
     for mode in (Qt.ColorScheme.Light, Qt.ColorScheme.Dark):
         draw(Path(sys.argv[1]), mode)
+    draw_in_notch(Path(sys.argv[1]))
 
 
 if __name__ == "__main__":

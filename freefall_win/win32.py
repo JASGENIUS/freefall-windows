@@ -78,6 +78,13 @@ def start_up() -> None:
     """Nothing to do on Windows."""
 
 
+SPEECH_RESTS_AFTER_S = 0  # never: loading it again onto the graphics card takes longer than a sentence
+
+
+def give_back_memory() -> None:
+    """Windows takes back what is free by itself."""
+
+
 def speech_threads() -> int:
     """Measured on a 20-thread laptop: 8 is about a fifth faster than upstream's 4, and more is slower."""
     return 8
@@ -245,6 +252,11 @@ def set_click_through(hwnd: int, on: bool) -> None:
     wanted = style | WS_EX_TRANSPARENT if on else style & ~WS_EX_TRANSPARENT
     if wanted != style:
         _user32.SetWindowLongW(hwnd, GWL_EXSTYLE, wanted)
+
+
+def notches() -> list[tuple[float, float, float, float]]:
+    """Only on a MacBook: where a display has a cut-out for its camera."""
+    return []
 
 
 def animations_on() -> bool:

@@ -17,7 +17,7 @@ from PySide6.QtGui import QGuiApplication
 from . import events, steering, voice
 from .events import UiEvent
 from .system import desk
-from .ui.hud import PAUSED
+from .ui.hud import PAUSED, TRANSCRIBING
 from .ui.listening_pill import AWAKE, HEARING, IDLE
 
 log = logging.getLogger("freefall_win")
@@ -56,12 +56,26 @@ class SpeechControl:
         self._hotkey_timer = self._timer(HOTKEY_POLL_MS, self._poll_hotkey)
         self._pill_timer = self._timer(PILL_SYNC_MS, self._sync_pill)
         self._listener_check = self._timer(LISTENER_CHECK_MS, self._check_listener)
+        self._rest_timer = self._timer(desk.SPEECH_RESTS_AFTER_S * 1000, self._rest_speech)
+        self._rest_timer.setSingleShot(True)
 
     def _timer(self, every_ms: int, do) -> QTimer:
         timer = QTimer(self)
         timer.setInterval(every_ms)
         timer.timeout.connect(do)
         return timer
+
+    # ------------------------------------------------------------- the speech model's memory
+    def _speech_used(self) -> None:
+        """Somebody speaks, or just did: the model stays for a while."""
+        if desk.SPEECH_RESTS_AFTER_S:
+            self._rest_timer.start()
+
+    def _rest_speech(self) -> None:
+        if self.settings.listening or self._talking or self._phone_talking:
+            self._speech_used()
+        else:
+            voice.rest()
 
     # ------------------------------------------------------------- shortcut
     def _hotkey_pressed(self) -> None:
@@ -79,6 +93,8 @@ class SpeechControl:
                 self._start_talking()
             return
         if held:
+            if self.recorder.recording:
+                self.hud.show_level(self.recorder.level())
             return
         self._hotkey_timer.stop()
         if self.recorder.recording:
@@ -118,6 +134,8 @@ class SpeechControl:
             self._back_from_talking(str(exc))
             return
         log.info("shortcut: held, talking")
+        voice.wake(self.settings.speech_model)  # while they speak, it is there again
+        self._speech_used()
         self.listener.pause(True)  # push to talk has the microphone: do not hear it twice
         self.prompt.close_bar()
         self.hud.set_screen(self._screen_rect())
@@ -135,10 +153,11 @@ class SpeechControl:
     def _to_text(self, pcm: bytes) -> int:
         """What was said with the shortcut or the phone's button held. `_on_talked` gets the words, unless the number
         this returns is taken out of `_hearing` before."""
+        self._speech_used()
         generation = self._transcribing = self._generation
         talk = next(self._talks)
         self._hearing.add(talk)
-        self._show_busy("Transcribing")
+        self._show_busy(TRANSCRIBING)
         voice.transcribe_in_background(
             self.settings.speech_model,
             pcm,
@@ -417,7 +436,7 @@ class SpeechControl:
 
     def _show_said(self, line: str) -> None:
         if line and self._busy and not self.hud.asking:
-            self.hud.show_step(line)
+            self.hud.show_news(line)
 
     def _not_for_freefall(self, text: str) -> None:
         closeness = voice.wake_closeness(text, self.settings.effective_wake_word)

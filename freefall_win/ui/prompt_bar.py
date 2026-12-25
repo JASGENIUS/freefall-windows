@@ -10,10 +10,12 @@ from .. import protocol, settings
 from ..system import desk
 from ..words import NOTES_APP
 from . import theme
-from .widgets import FloatingPanel
+from .widgets import ANY_WIDTH, FloatingPanel
 
 PLACEHOLDER = "What should I do?"
 MAX_REQUEST_CHARS = 2000
+MARGINS = (16, 10, 12, 11)
+NOTCH_MARGINS = (18, 5, 18, 13)  # below the notch
 
 
 def spoken_example(wake_word: str) -> str:
@@ -45,8 +47,8 @@ class PromptBar(FloatingPanel):
         self.mode_chip.clicked.connect(self.mode_toggled)
 
         # One row: small enough to sit at the top of the screen without covering much.
-        row = QHBoxLayout(self.panel)
-        row.setContentsMargins(16, 10, 12, 11)
+        self._row = row = QHBoxLayout(self.panel)
+        row.setContentsMargins(*MARGINS)
         row.setSpacing(8)
         row.addWidget(self.chute)
         row.addSpacing(3)
@@ -68,7 +70,28 @@ class PromptBar(FloatingPanel):
 
     def _make_room(self, text: str) -> None:
         """The bar is small: once there is something typed, the words get the planner's place."""
-        self.planner_chip.setVisible(not text)
+        self.planner_chip.setVisible(not text or self.notch is not None)
+
+    def _change_to(self, in_notch: bool) -> None:
+        """Beside a notch there is room for the two buttons, and the words have the row below to themselves."""
+        super()._change_to(in_notch)
+        if in_notch:
+            self.ears.row.insertWidget(1, self.planner_chip)
+            self.ears.row.addWidget(self.mode_chip)
+            self.ears.show_only()
+        else:
+            self._row.addWidget(self.planner_chip)
+            self._row.addWidget(self.mode_chip)
+        self._row.setContentsMargins(*(NOTCH_MARGINS if in_notch else MARGINS))
+        for chip in (self.planner_chip, self.mode_chip):
+            chip.setFixedHeight(theme.EAR_CHIP_HEIGHT if in_notch else theme.CHIP_HEIGHT)
+            chip.setFont(theme.text_font(12.5 if in_notch else 13, QFont.Weight.Medium))
+        self._make_room(self.field.text())
+
+    def arrange(self) -> None:
+        super().arrange()
+        room = ANY_WIDTH if self.notch is None else self.ears.room(theme.PROMPT_WIDTH)
+        self.planner_chip.setMaximumWidth(room)
 
     def show_settings(self, current: settings.Settings) -> None:
         acting = current.effective_mode == protocol.MODE_DRIVE

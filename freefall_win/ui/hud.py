@@ -3,6 +3,9 @@
 It never takes keyboard focus, so typing by the planner goes to the user's
 app. While the planner may act, the card lets mouse input pass through it, so
 a click aimed at something underneath can never land on one of its buttons.
+
+In the notch of a MacBook it is only a small sign while Freefall works, and
+comes down when there is something to read or to answer.
 """
 
 from __future__ import annotations
@@ -30,9 +33,14 @@ TALK_HINT = "Let go when you have said it."
 QUESTION = "Allow this step?"
 WORKING = "Working"  # the brain's word for any step: the step's own name says more
 PAUSED = "Paused"  # the user is using the computer: it is their turn
+TRANSCRIBING = "Transcribing"  # what was said becomes text: no task yet
+TELL_MS = 4000  # how long the card stays down for a line that is news, in a notch
 SIDE, BESIDE = 18, 12  # around everything, and between the parachute and the words
 CHUTE = 26
 BODY_WIDTH = theme.HUD_WIDTH - 2 * SIDE - CHUTE - BESIDE
+MARGINS = (SIDE, 14, SIDE, 16)
+NOTCH_SIDE = 20
+NOTCH_MARGINS = (NOTCH_SIDE, 6, NOTCH_SIDE, 16)  # below the notch
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,8 @@ class Hud(FloatingPanel):
         self._hinting = False  # the line under the title says how to talk
         self._action = ""
         self._line = ""  # the line under the title, whole: the card cuts it to its width
+        self._telling = False  # there is a line to read, although Freefall is at work
+        self._knows_how_to_stop = False  # it was on the card once: the small sign in a notch does not say it
         self.card = Card()
 
         self.state = _label(theme.title_font(17))
@@ -91,8 +101,8 @@ class Hud(FloatingPanel):
         self.stop_hint = _label(theme.text_font(12.5, QFont.Weight.Medium), "soft")
         self.stop_hint.setText(STOP_HINT)
 
-        beside = QHBoxLayout(self.panel)
-        beside.setContentsMargins(SIDE, 14, SIDE, 16)
+        self._beside = beside = QHBoxLayout(self.panel)
+        beside.setContentsMargins(*MARGINS)
         beside.setSpacing(BESIDE)
         beside.addWidget(self.chute, 0, Qt.AlignmentFlag.AlignTop)
         layout = QVBoxLayout()
@@ -110,6 +120,10 @@ class Hud(FloatingPanel):
         self._countdown_timer = QTimer(self)
         self._countdown_timer.setInterval(COUNTDOWN_TICK_MS)
         self._countdown_timer.timeout.connect(self._tick)
+        self._tell_timer = QTimer(self)
+        self._tell_timer.setSingleShot(True)
+        self._tell_timer.setInterval(TELL_MS)
+        self._tell_timer.timeout.connect(self._told)
         self.clear()
 
     def _build_work_row(self) -> QWidget:
@@ -144,7 +158,7 @@ class Hud(FloatingPanel):
     # ------------------------------------------------------------- content
     def clear(self) -> None:
         self._action, self._hinting = "", False
-        self.marks.set_steps(0)
+        self._set_steps(0)
         self.step.clear()
         self.step.hide()
         self.body.clear()
@@ -169,16 +183,36 @@ class Hud(FloatingPanel):
         self.step.setVisible(bool(self.step.text()))  # a question was in its place
         line = self._line if self.step.text() else ""
         self._say(Card("busy", self.state.text(), line, signal=theme.YOUR_TURN if label == PAUSED else theme.AT_WORK))
+        if not self._knows_how_to_stop and label != TRANSCRIBING:
+            self._knows_how_to_stop = True
+            self._tell()
         self._present(click_through=True)
 
     def show_action(self, words: str, steps: int) -> None:
         """What it is doing right now, and how many steps it has done."""
-        self.marks.set_steps(steps)
+        self._set_steps(steps)
         if words:
             self._action = words
             if self._busy:
                 self.state.setText(words)
                 self._say(replace(self.card, title=words))
+                if self.notch is not None:  # the title is beside the notch, or below it when it is long
+                    self._relayout()
+
+    def _set_steps(self, steps: int) -> None:
+        self.marks.set_steps(steps)
+        if self.ears is not None:
+            self.ears.marks.set_steps(steps)
+
+    def show_news(self, line: str) -> None:
+        """A line the user should read although Freefall is at work, such as what it heard them say."""
+        self._tell()
+        self.show_step(line)
+
+    def show_level(self, level: float) -> None:
+        """How loud the microphone hears the user, from 0 to 1."""
+        if self.notch is not None:
+            self.ears.bars.show_level(level)
 
     def show_listening(self) -> None:
         self._hide_timer.stop()
@@ -193,7 +227,7 @@ class Hud(FloatingPanel):
 
     def show_step(self, line: str) -> None:
         metrics = QFontMetrics(self.step.font())
-        self.step.setText(metrics.elidedText(line, Qt.TextElideMode.ElideRight, BODY_WIDTH))
+        self.step.setText(metrics.elidedText(line, Qt.TextElideMode.ElideRight, self.body.maximumWidth()))
         self.step.show()
         self._relayout()
         self._line = line
@@ -283,9 +317,60 @@ class Hud(FloatingPanel):
 
     def _show_countdown(self) -> None:
         self.countdown.setText(f"{self._seconds_left} s" if self._seconds_left > 0 else "")
+        if self.ears is not None:
+            self.ears.note.setText(self.countdown.text())
 
     def set_screen(self, screen_rect: QRect) -> None:
         self._screen_rect = screen_rect
+
+    # ------------------------------------------------------------- in a notch
+    def _tell(self) -> None:
+        self._telling = True
+        self._tell_timer.start()
+
+    def _told(self) -> None:
+        self._telling = False
+        if self.notch is not None and self.isVisible():
+            self._relayout()
+
+    def _is_small(self) -> bool:
+        """Only a sign beside the notch: nothing on the card has to be read."""
+        working = self.card.kind == "busy" and self.card.signal != theme.YOUR_TURN and not self._telling
+        return working or self.card.kind == "listening"
+
+    def _change_to(self, in_notch: bool) -> None:
+        super()._change_to(in_notch)
+        self._beside.setContentsMargins(*(NOTCH_MARGINS if in_notch else MARGINS))
+        self.body.setFixedWidth(theme.NOTCH_CARD_WIDTH - 2 * NOTCH_SIDE if in_notch else BODY_WIDTH)
+        for part in (self.marks, self.countdown, self.state):  # they have their place beside the notch
+            part.setVisible(not in_notch)
+        if in_notch:
+            self.ears.marks.set_steps(self.marks.steps)
+            self.ears.note.setText(self.countdown.text())
+        else:
+            self.set_width(theme.HUD_WIDTH)
+
+    def arrange(self) -> None:
+        if self.notch is not None:
+            self._arrange_in_notch()
+        super().arrange()
+
+    def _arrange_in_notch(self) -> None:
+        ears = self.ears
+        if self._is_small():
+            self.panel.hide()
+            ears.show_only(ears.bars if self.card.kind == "listening" else ears.marks)
+            self.set_width(self.notch.width() + 2 * theme.EAR)
+            return
+        title = self.state.text()
+        beside = ears.fits(title, theme.NOTCH_CARD_WIDTH)
+        ears.title.setText(title)
+        self.state.setVisible(not beside)
+        below = (self.state, self.step, self.body, self.work_row, self.confirm_row)
+        self.panel.setVisible(any(not part.isHidden() for part in below))
+        going = {"busy": (ears.marks,), "asking": (ears.note,)}.get(self.card.kind, ())
+        ears.show_only(*going, *((ears.title,) if beside else ()))
+        self.set_width(theme.NOTCH_CARD_WIDTH)
 
     def _relayout(self) -> None:
         if self._screen_rect is not None:

@@ -56,6 +56,7 @@ ABOVE_THE_REST = 25  # NSStatusWindowLevel
 NOT_SHARED = 0  # NSWindowSharingNone
 IGNORING_OTHERS = 1 << 1
 MENU_BAR_ONLY = 1  # NSApplicationActivationPolicyAccessory: no icon in the Dock
+SPEECH_RESTS_AFTER_S = 300  # unused for this long, the speech model gives its memory back (over 1 GB)
 STAY_AWAKE_IN_BACKGROUND = 0x00EF_FFFF  # NSActivityUserInitiatedAllowingIdleSystemSleep
 
 _pass_through: set[int] = set()  # windows of ours that let clicks through, by macOS' own number
@@ -69,6 +70,11 @@ def start_up() -> None:
     AppKit.NSApplication.sharedApplication().setActivationPolicy_(MENU_BAR_ONLY)
     info = AppKit.NSProcessInfo.processInfo()
     _kept.append(info.beginActivityWithOptions_reason_(STAY_AWAKE_IN_BACKGROUND, "Listening for the user"))
+
+
+def give_back_memory() -> None:
+    """Hand memory that is free again to macOS. By itself it stays with the program for later."""
+    ctypes.CDLL(None).malloc_zone_pressure_relief(None, ctypes.c_size_t(0))
 
 
 def speech_threads() -> int:
@@ -310,6 +316,18 @@ def hide_from_capture(view: int) -> bool:
     window.setLevel_(ABOVE_THE_REST)
     window.setHidesOnDeactivate_(False)
     return True
+
+
+def notches() -> list[tuple[float, float, float, float]]:
+    """The cut-out for the camera on each display that has one: left, top, width and height."""
+    found, screens = [], AppKit.NSScreen.screens() or ()
+    for screen in screens:
+        frame, high = screen.frame(), screen.safeAreaInsets().top
+        beside = screen.auxiliaryTopLeftArea().size.width, screen.auxiliaryTopRightArea().size.width
+        if high > 0 and all(beside):
+            top = screens[0].frame().size.height - frame.origin.y - frame.size.height
+            found.append((frame.origin.x + beside[0], top, frame.size.width - sum(beside), high))
+    return found
 
 
 def animations_on() -> bool:

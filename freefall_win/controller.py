@@ -563,6 +563,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
         if self._speech_waits and self._ready and not self._busy:
             self._speech_waits = False
             voice.warm(self.settings.speech_model)
+            self._speech_used()
 
     def _show_outcome(self) -> None:
         self._outcome_waits = False

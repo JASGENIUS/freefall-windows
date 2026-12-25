@@ -84,6 +84,9 @@ class PhoneControl:
         """While the phone is talked into, always listening here would hear the same words and do them twice."""
         self._phone_talking = talking
         if talking:
+            voice.wake(self.settings.speech_model)
+            self._speech_used()
+        if talking:
             self._phone_limit.start()
         else:
             self._phone_limit.stop()

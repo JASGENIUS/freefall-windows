@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import wave
 from collections.abc import Callable
@@ -343,6 +345,8 @@ def at_rest(pid: int) -> None:
     share = 100 * (seconds_used(pid) - before) / (time.monotonic() - began)
     check("it leaves the processor alone when nothing runs", share < 3, f"{share:.1f} % of one core")
     print(run("/bin/ps", "-axo", "pid,ppid,rss,%cpu,command", "-r")[:1800])
+    print(run("/usr/bin/top", "-l", "2", "-s", "10", "-stats", "pid,command,cpu,idlew,power", "-pid", str(pid))[-160:])
+    print(run("/usr/bin/sample", str(pid), "3", "1", "-mayDie")[:6000])
 
 
 def leaves(app: Path, pid: int) -> None:
@@ -408,6 +412,33 @@ def looks() -> None:
     check("the windows can be drawn", len(list(OUT.glob("window-*.png"))) > 5, said[-1500:])
 
 
+def in_a_notch() -> None:
+    said = run(sys.executable, "-u", str(HERE / "notch.py"), str(OUT))
+    check("the windows hang from a notch", said.endswith("problems: none"), f"\n{said[-5000:]}")
+
+
+def memory_of(pid: int) -> int:
+    """In MB, as the Activity Monitor counts it."""
+    said = run("/usr/bin/footprint", "-p", str(pid))
+    found = re.search(r"Footprint: ([\d.]+) (KB|MB|GB)", said)
+    return round(float(found[1]) * {"KB": 0.001, "MB": 1, "GB": 1000}[found[2]]) if found else -1
+
+
+def speech_at_rest(model: str) -> None:
+    """The speech model gives its memory back, and is there again for the next words."""
+    from freefall_win import voice
+
+    before = memory_of(os.getpid())
+    voice.rest()
+    wait_for(lambda: not any(t.name == "freefall-speech-rest" for t in threading.enumerate()), 20)
+    after = memory_of(os.getpid())
+    began = time.perf_counter()
+    voice.transcribe(model, bytes(2 * voice.RATE_HZ))
+    check(
+        f"{model} rests", 0 < after < before / 2, f"{before} -> {after} MB, back in {time.perf_counter() - began:.1f} s"
+    )
+
+
 def main() -> int:
     if os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "darwin":
         print("This is only for GitHub's Macs: it types and clicks.")
@@ -422,7 +453,7 @@ def main() -> int:
     )
     prepare()
     allow(mac_app.IDENTIFIER)
-    for step in (keys, pictures, looks):
+    for step in (keys, pictures, looks, in_a_notch):
         try:
             step()
         except Exception as exc:  # noqa: BLE001 - the rest is worth knowing too
@@ -445,6 +476,7 @@ def main() -> int:
     logs()
     if models := sys.argv[1:]:
         speech(models)
+        speech_at_rest(models[0])
     print("problems:", problems or "none")
     return bool(problems)
 

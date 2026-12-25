@@ -12,8 +12,10 @@ import asyncio
 import contextlib
 import dataclasses
 import difflib
+import gc
 import logging
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -27,6 +29,8 @@ log = logging.getLogger("freefall_win")
 
 RATE_HZ = protocol.AUDIO_RATE_HZ
 MIN_TALK_S = 0.35
+LOUD_VOICE = 3000.0  # loudness of somebody speaking up close
+LEVEL_CHUNKS = 4  # how many of the last pieces of sound tell how loud it is right now
 MAX_TALK_S = 60.0
 BYTES_PER_SAMPLE = 2
 
@@ -171,6 +175,12 @@ class Recorder:
             if self._size + len(chunk) <= int(RATE_HZ * MAX_TALK_S) * BYTES_PER_SAMPLE:
                 self._chunks.append(chunk)
                 self._size += len(chunk)
+
+    def level(self) -> float:
+        """How loud it is right now: 0 is silence, 1 somebody speaking up close."""
+        with self._lock:
+            latest = b"".join(self._chunks[-LEVEL_CHUNKS:])
+        return min(1.0, (loudness(latest) / LOUD_VOICE) ** 0.5)
 
     def stop(self) -> bytes:
         """Close the microphone and return what was recorded."""
@@ -513,6 +523,33 @@ def _load_audio_system() -> None:
         import sounddevice  # noqa: F401 - importing it starts the audio system, the slow part of the first recording
 
 
+def rest() -> None:
+    """Let go of the speech model until somebody speaks again. In the background: it takes a moment."""
+
+    def work() -> None:
+        local_speech = sys.modules.get("freefall.audio.local_speech")
+        if local_speech is None or not local_speech._lock.acquire(blocking=False):
+            return  # never loaded, or busy with something said right now
+        try:
+            loaded, local_speech._model = local_speech._model is not None, None
+        finally:
+            local_speech._lock.release()
+        if loaded:
+            gc.collect()
+            desk.give_back_memory()
+            log.info("speech model: at rest, its memory is free")
+
+    threading.Thread(target=work, name="freefall-speech-rest", daemon=True).start()
+
+
+def wake(model: str) -> None:
+    """Somebody starts to speak: load the model meanwhile, if it is not there."""
+    if speech_problem(model) is None:
+        use = model_in_use(model)
+        _tune(use)
+        _speech().preload(use)
+
+
 def warm(model: str) -> None:
     """Get ready ahead of the first spoken request: the audio system (about
     half a second otherwise lost from the first recording) and the speech model."""
@@ -520,5 +557,4 @@ def warm(model: str) -> None:
     if speech_problem(model) is None:
         use = model_in_use(model)
         log.info("speech model: %s", use)
-        _tune(use)
-        _speech().preload(use)
+        wake(model)

@@ -573,3 +573,45 @@ def test_warming_loads_the_model_that_will_be_used(speech, monkeypatch):
 )
 def test_a_sentence_that_ends_in_repeated_stops_is_a_stop(said, stops):
     assert voice.is_stop(said) is stops
+
+
+# ------------------------------------------------------------------ the speech model's memory
+@pytest.fixture
+def loaded(monkeypatch):
+    """Upstream's speech module with a model in it, and how often memory went back to the system."""
+    from freefall.audio import local_speech
+
+    given_back = []
+    monkeypatch.setattr(local_speech, "_model", object())
+    monkeypatch.setattr(voice.desk, "give_back_memory", lambda: given_back.append(1))
+    return local_speech, given_back
+
+
+def rested() -> None:
+    voice.rest()
+    for thread in threading.enumerate():
+        if thread.name == "freefall-speech-rest":
+            thread.join(10)
+
+
+def test_at_rest_the_speech_model_is_gone_and_its_memory_goes_back(loaded):
+    local_speech, given_back = loaded
+
+    rested()
+    once = local_speech._model is None, len(given_back)
+    rested()
+
+    assert once == (True, 1) and len(given_back) == 1 and not local_speech._lock.locked()
+
+
+def test_a_model_that_is_just_transcribing_stays(loaded):
+    local_speech, given_back = loaded
+
+    with local_speech._lock:
+        rested()
+
+    assert local_speech._model is not None and given_back == []
+
+
+def test_memory_can_be_given_back_on_this_computer():
+    assert voice.desk.give_back_memory() is None

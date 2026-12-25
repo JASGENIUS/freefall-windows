@@ -16,12 +16,13 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from ..system import desk
 from . import theme
-from .widgets import FloatingPanel
+from .widgets import ANY_WIDTH, FloatingPanel
 
 IDLE = "idle"  # waiting for the wake word
 AWAKE = "awake"  # the wake word was said: everything said now is for Freefall, until "goodbye"
 HEARING = "hearing"  # something said is being turned into text
 MISSED = "missed"  # something was said, but not to Freefall
+LOUD = {IDLE: (0.2, theme.NOTCH.soft), HEARING: (1.0, theme.NOTCH.ink), AWAKE: (0.6, theme.AMBER)}  # beside a notch
 NOTE_S = 3.0  # how long the pill shows something heard that was not for Freefall
 HEARD_LETTERS = 24  # how much of it fits
 
@@ -48,6 +49,7 @@ class ListeningPill(FloatingPanel):
         self.label = QLabel()
         self.label.setFont(theme.text_font(12.5, QFont.Weight.Medium))
         self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row = QHBoxLayout(self.panel)
         row.setContentsMargins(12, 0, 14, 1)
         row.setSpacing(7)
@@ -60,6 +62,21 @@ class ListeningPill(FloatingPanel):
         self.label.setText(pill_text(state, wake_word, heard))
         # Turned around while everything said is taken as a request: nobody should overlook that.
         self.set_signal(theme.YOUR_TURN if state == AWAKE else theme.AT_WORK, loud=state == AWAKE)
+
+    def _change_to(self, in_notch: bool) -> None:
+        super()._change_to(in_notch)
+        if not in_notch:  # as wide as its words again
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(ANY_WIDTH)
+
+    def arrange(self) -> None:
+        """In a notch bars are enough while it listens. Words come below it when they say something new."""
+        if self.notch is not None:
+            self.panel.setVisible(self.state in (AWAKE, MISSED))
+            self.ears.bars.show_level(*LOUD.get(self.state, LOUD[IDLE]))
+            self.ears.show_only(self.ears.bars)
+            self.set_width(self.notch.width() + 2 * theme.EAR)
+        super().arrange()
 
     def present(self, screen_rect) -> None:
         """Show it at the top of `screen_rect`, or move it there."""

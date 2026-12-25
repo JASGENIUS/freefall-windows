@@ -110,6 +110,10 @@ They stay when Freefall updates itself. They also mean that a program you run yo
 
 About once a month macOS asks whether Freefall may still see the screen. Press **Allow**. No setting turns that off.
 
+**On a MacBook with a notch**, Freefall lives in it. The bar grows out of the notch when you press **Ctrl+Space**. While Freefall works, there is only a small parachute beside the notch, and **Esc** twice stops it. When there is something to read or to answer, it comes down. At rest nothing is there. On other screens the bar hangs from the top edge.
+
+**Battery and memory.** At rest Freefall draws nothing and uses next to no processor time. Speech takes over 1 GB of memory while it is loaded, so after five minutes without a word it is let go. It loads again while you hold **Ctrl+Space** and talk. With always listening on it stays loaded, and the microphone and the speech model keep working: leave that off to save the battery.
+
 **What is different.** Freefall opens apps, folders and web pages directly instead of searching for them, so "open Notes" doesn't wait for a model. API keys are kept in your login keychain, and you add them in the settings, not with `freefall-win-setup --key`. Speech runs on the processor. Settings are in `~/Library/Application Support/Freefall for Mac`, logs in `~/Library/Logs/Freefall for Mac`. A wake word, your phone, updates and the rest work as described here.
 
 To remove it, quit Freefall, run `~/.local/bin/uv tool uninstall freefall-win` and put the app in the Trash.
