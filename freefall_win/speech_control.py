@@ -28,7 +28,10 @@ transcript.setLevel(logging.INFO)
 
 VOICE_ERROR = "voice"
 HOTKEY_POLL_MS = 25
+READY_AFTER_S = 0.10  # held this long, the microphone opens: later than most taps, sooner than the first word
 TALK_AFTER_S = 0.30  # holding the shortcut this long starts push to talk
+MEANT_TO_TALK_S = 0.8  # held this long, somebody said something: if nothing was recorded, they are told
+SURELY_TALKED_S = 2.0  # and this long, a microphone that gave no sound at all is not just slow
 MOST_HELD_A_POLL_S = 3 * HOTKEY_POLL_MS / 1000  # after standing still, nobody knows how long the key was down
 HEARD = "heard"  # internal event: speech became text
 AUDIO = "audio"  # always listening: something was said
@@ -53,6 +56,7 @@ class SpeechControl:
         self._spoken_due = ""  # the next one, in the moment between the last one ending and it starting
         self._held_s = 0.0  # how long the shortcut has been down, as far as anyone looked
         self._held_seen_at = 0.0
+        self._shows_listening = False  # for this hold: only once the microphone hears
         self._hotkey_timer = self._timer(HOTKEY_POLL_MS, self._poll_hotkey)
         self._pill_timer = self._timer(PILL_SYNC_MS, self._sync_pill)
         self._listener_check = self._timer(LISTENER_CHECK_MS, self._check_listener)
@@ -91,16 +95,19 @@ class SpeechControl:
         if held and not self.recorder.recording and self._may_talk():
             if self._held_s >= TALK_AFTER_S:
                 self._start_talking()
+            elif self._held_s >= READY_AFTER_S and not voice.speech_problem(self.settings.speech_model):
+                self.recorder.get_ready()
             return
         if held:
             if self.recorder.recording:
-                self.hud.show_level(self.recorder.level())
+                self._show_talking()
             return
         self._hotkey_timer.stop()
         if self.recorder.recording:
-            log.info("shortcut: let go after talking")
             self._finish_talking()
-        elif self.hud.asking and self._held_s >= TALK_AFTER_S:
+            return
+        self.recorder.forget()
+        if self.hud.asking and self._held_s >= TALK_AFTER_S:
             log.info("shortcut: held while a question is up, ignored")  # they meant to talk, not to stop
         elif self._busy:
             log.info("shortcut: tap, stops the task")
@@ -123,32 +130,54 @@ class SpeechControl:
         return listens and not voice.speech_problem(self.settings.speech_model)
 
     def _start_talking(self) -> None:
-        problem = voice.speech_problem(self.settings.speech_model)
-        try:
-            if problem:
-                raise voice.VoiceError(problem)
-            self.recorder.start()
-        except voice.VoiceError as exc:
-            log.info("shortcut: held, but nobody can talk: %s", exc)
-            self._hotkey_timer.stop()
-            self._back_from_talking(str(exc))
+        if problem := voice.speech_problem(self.settings.speech_model):
+            self._cannot_talk(problem)
             return
+        self.recorder.start()
+        self._shows_listening = False
         log.info("shortcut: held, talking")
         voice.wake(self.settings.speech_model)  # while they speak, it is there again
         self._speech_used()
         self.listener.pause(True)  # push to talk has the microphone: do not hear it twice
         self.prompt.close_bar()
-        self.hud.set_screen(self._screen_rect())
-        self.hud.show_listening()
+        self._show_talking()
+
+    def _show_talking(self) -> None:
+        """ "Listening" comes up once the microphone hears, so that nobody talks before it does."""
+        if self.recorder.problem:
+            self._cannot_talk(self.recorder.problem)
+        elif self._shows_listening:
+            self.hud.show_level(self.recorder.level())
+        elif self.recorder.hears:
+            self._shows_listening = True
+            log.info("microphone: first sound after %.2f s", self.recorder.first_sound_s)
+            self.hud.set_screen(self._screen_rect())
+            self.hud.show_listening()
+
+    def _cannot_talk(self, problem: str) -> None:
+        log.info("shortcut: held, but nobody can talk: %s", problem)
+        self._hotkey_timer.stop()
+        self.recorder.forget()
+        self.listener.pause(self._phone_talking)
+        self._back_from_talking(problem)
 
     def _finish_talking(self) -> None:
         pcm = self.recorder.stop()
+        log.info("shortcut: let go after talking, %.1f s of sound", voice.seconds(pcm))
         self.listener.pause(self._phone_talking)
         if voice.long_enough(pcm):
             self._to_text(pcm)
-        else:
-            self._back_from_talking()
-            self._next_from_phone()
+            return
+        self._back_from_talking(self._nothing_recorded(pcm))
+        self._next_from_phone()
+
+    def _nothing_recorded(self, pcm: bytes) -> str:
+        """What to tell somebody who talked and was not heard. Nothing after a short press."""
+        if self._held_s < MEANT_TO_TALK_S:
+            return ""
+        if not pcm and self._held_s >= SURELY_TALKED_S:
+            return "No sound comes from the microphone. Check which one is chosen in the sound settings."
+        return "The microphone was not ready yet. Hold the shortcut again and talk when Freefall shows it listens."
 
     def _to_text(self, pcm: bytes) -> int:
         """What was said with the shortcut or the phone's button held. `_on_talked` gets the words, unless the number

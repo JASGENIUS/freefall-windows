@@ -4,6 +4,7 @@ import time
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QApplication, QWidget
 
 from freefall_win import settings
@@ -390,11 +391,15 @@ def test_a_line_that_is_too_long_for_a_narrow_card_gets_a_second_one(shape, show
     card.show_step("short")
     low = black(card)[1]
 
-    card.show_step("You are using it. Go on")  # the letters are wide where there are no fonts
+    wide = QFontMetrics(card.step.font()).horizontalAdvance  # how wide the letters are differs from one PC to the next
+    line = "Go"
+    while wide(line) <= card.step.maximumWidth() * 1.2:
+        line += " on"
+    card.show_step(line)
     two_lines = black(card)[1], card.step.text()
     card.show_step("open Notes and " * 40)
 
-    assert two_lines[0] > low and two_lines[1].endswith("Go on")
+    assert two_lines[0] > low and two_lines[1] == line
     assert black(card)[1] == two_lines[0] and card.step.text().endswith("\u2026")
 
 

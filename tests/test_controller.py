@@ -96,19 +96,34 @@ class FakeHost:
 
 class FakeRecorder:
     def __init__(self):
-        self.recording, self.pcm, self.fail = False, SPEECH, None
+        self.recording, self.pcm, self.fail, self.deaf = False, SPEECH, None, False
+        self.ready = False  # the microphone is open, or about to be
+        self.first_sound_s = 0.1
+
+    @property
+    def problem(self):
+        return self.fail if self.fail and self.ready else ""
+
+    @property
+    def hears(self):
+        return self.ready and not self.deaf and not self.fail
+
+    def get_ready(self):
+        self.ready = True
+
+    def forget(self):
+        self.recording = self.ready = False
 
     def start(self):
-        if self.fail:
-            raise controller_module.voice.VoiceError(self.fail)
-        self.recording = True
+        self.recording = self.ready = True
 
     def level(self):
         return 0.5
 
     def stop(self):
-        was, self.recording = self.recording, False
-        return self.pcm if was else b""
+        was = self.recording
+        self.forget()
+        return self.pcm if was and not self.deaf else b""
 
 
 class FakeListener:
@@ -774,9 +789,12 @@ def test_the_speech_model_rests_after_a_quiet_while_and_is_there_again_for_the_n
     ctl._hotkey_pressed()
     hold(ctl, world)
     ctl._rest_speech()  # not while somebody speaks
+    speaking = list(world.speech)
+    ctl.recorder.pcm = b""
+    release(ctl, world)
 
     assert loaded == (True, True, 300_000)
-    assert rested == typed == ["rest"] and world.speech == ["rest", "wake"] and ctl._rest_timer.isActive()
+    assert rested == typed == ["rest"] and speaking == ["rest", "wake"] and ctl._rest_timer.isActive()
 
 
 def test_the_speech_model_stays_while_freefall_always_listens(world, monkeypatch):
@@ -802,6 +820,12 @@ def hold(ctl, world, seconds=0.5):
     for _ in range(round(seconds / 0.025)):
         world.now += 0.025
         ctl._poll_hotkey()
+
+
+def release(ctl, world):
+    """Every hold ends with this, or it goes on into the next test."""
+    world.key_down = False
+    ctl._poll_hotkey()
 
 
 def test_a_tap_while_freefall_stands_still_is_not_taken_for_talking(world, monkeypatch):
@@ -843,6 +867,65 @@ def test_holding_the_shortcut_records_and_the_words_become_the_request(world, mo
 
     assert early is False and listening == (True, "Listening")
     assert ctl._runner.calls == [("submit", "open notepad")] and not ctl.recorder.recording
+
+
+def test_the_microphone_opens_before_a_hold_counts_as_talking_and_a_tap_leaves_it_alone(world, monkeypatch):
+    """The first word is said while the shortcut could still be a tap. A real tap is over sooner."""
+    ctl = make(world, monkeypatch)
+    world.key_down = True
+    ctl._hotkey_pressed()
+
+    hold(ctl, world, 0.05)
+    in_a_tap = ctl.recorder.ready
+    hold(ctl, world, 0.15)
+    in_a_slow_tap = (ctl.recorder.ready, ctl.recorder.recording)
+    release(ctl, world)
+
+    assert not in_a_tap and in_a_slow_tap == (True, False)
+    assert not ctl.recorder.ready and ctl.prompt.isVisible()  # closed again, and the tap still did its work
+
+
+def test_no_microphone_is_opened_for_speech_that_could_not_become_text(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+    monkeypatch.setattr(controller_module.voice, "speech_problem", lambda _m: "The speech model is not downloaded.")
+    world.key_down = True
+    ctl._hotkey_pressed()
+
+    hold(ctl, world, 0.2)
+    opened = ctl.recorder.ready
+    release(ctl, world)
+
+    assert not opened
+
+
+def test_listening_is_only_shown_once_the_microphone_hears(world, monkeypatch):
+    """On a Mac the first sound came 0.6 s after the microphone was opened: what was said until then was lost."""
+    ctl = make(world, monkeypatch)
+    ctl.recorder.deaf = True
+    world.key_down = True
+    ctl._hotkey_pressed()
+
+    hold(ctl, world, 0.7)
+    before = ctl.recorder.recording, ctl.hud.isVisible()
+    ctl.recorder.deaf = False
+    hold(ctl, world, 0.05)
+    after = ctl.hud.isVisible(), ctl.hud.state.text()
+    release(ctl, world)
+
+    assert before == (True, False) and after == (True, "Listening")
+
+
+@pytest.mark.parametrize(("held", "words"), [(1.0, "was not ready"), (3.0, "No sound")])
+def test_talking_into_a_microphone_that_hears_nothing_is_not_dropped_in_silence(world, monkeypatch, held, words):
+    ctl = make(world, monkeypatch)
+    ctl.recorder.deaf = True
+    world.key_down = True
+    ctl._hotkey_pressed()
+
+    hold(ctl, world, held)
+    release(ctl, world)
+
+    assert words in card(ctl)[1] and ctl._runner.calls == []
 
 
 def test_speech_that_cannot_be_understood_is_reported(world, monkeypatch):

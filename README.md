@@ -73,7 +73,7 @@ Open **Freefall for Windows** from the Start menu. It lives next to the clock.
 | Do this | To |
 |---|---|
 | Tap Ctrl+Space | open the prompt bar and type a request |
-| Hold Ctrl+Space | talk; let go to send. With Claude Code also while it works |
+| Hold Ctrl+Space | talk once the bars move; let go to send. With Claude Code also while it works |
 | Say "Freefall, open Notepad" | ask without a key, with **Always listening** on in the tray menu |
 | Press Esc twice | stop it at once |
 | Tap Ctrl+Space while it works | stop it |

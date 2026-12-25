@@ -26,6 +26,7 @@ from . import gpu_speech, name_hint, protocol
 from .system import desk
 
 log = logging.getLogger("freefall_win")
+_audio_system = threading.Lock()  # PortAudio does not take opening and closing from two threads at once
 
 RATE_HZ = protocol.AUDIO_RATE_HZ
 MIN_TALK_S = 0.35
@@ -137,61 +138,125 @@ def speech_problem(model: str) -> str | None:
     return problem
 
 
+def seconds(pcm: bytes) -> float:
+    return len(pcm) / (RATE_HZ * BYTES_PER_SAMPLE)
+
+
 def long_enough(pcm: bytes) -> bool:
     return len(pcm) >= int(RATE_HZ * MIN_TALK_S) * BYTES_PER_SAMPLE
 
 
-class Recorder:
-    """Records 16-bit mono audio from the default microphone while it is open."""
+class _Take:
+    """One recording. The microphone opens in the background, for that can take a while; everything it hears is kept."""
 
     def __init__(self) -> None:
+        self.problem = ""
+        self.first_sound_s = 0.0  # how long the first sound took to come; 0 while there is none
+        self._asked_at = time.monotonic()
         self._chunks: list[bytes] = []
         self._size = 0
         self._stream = None
+        self._over = False
         self._lock = threading.Lock()
+        threading.Thread(target=self._open, name="freefall-microphone", daemon=True).start()
 
-    @property
-    def recording(self) -> bool:
-        return self._stream is not None
+    def _open(self) -> None:
+        with _audio_system:
+            if self._over:
+                return
+            try:
+                import sounddevice
 
-    def start(self) -> None:
-        if self._stream is not None:
-            return
-        try:
-            import sounddevice
-
-            self._chunks, self._size = [], 0
-            self._stream = sounddevice.RawInputStream(
-                samplerate=RATE_HZ, channels=1, dtype="int16", callback=self._on_audio
-            )
-            self._stream.start()
-        except Exception as exc:  # PortAudio raises its own error types
-            self._stream = None
-            raise VoiceError(f"The microphone could not be opened: {exc}") from exc
+                stream = sounddevice.RawInputStream(
+                    samplerate=RATE_HZ, channels=1, dtype="int16", callback=self._on_audio
+                )
+                stream.start()
+            except Exception as exc:  # noqa: BLE001 - PortAudio raises its own error types
+                self.problem = f"The microphone could not be opened: {exc}"
+                return
+        with self._lock:
+            if not self._over:
+                self._stream = stream
+                return
+        _shut(stream)  # let go meanwhile
 
     def _on_audio(self, data, _frames, _time, _status) -> None:
         chunk = bytes(data)
         with self._lock:
+            if not self._chunks:
+                self.first_sound_s = time.monotonic() - self._asked_at
             if self._size + len(chunk) <= int(RATE_HZ * MAX_TALK_S) * BYTES_PER_SAMPLE:
                 self._chunks.append(chunk)
                 self._size += len(chunk)
 
+    def latest(self) -> bytes:
+        with self._lock:
+            return b"".join(self._chunks[-LEVEL_CHUNKS:])
+
+    def end(self) -> bytes:
+        """Close the microphone and return what was recorded."""
+        with self._lock:
+            self._over = True
+            stream, self._stream = self._stream, None
+        if stream is not None:  # else it is still opening, and closes itself
+            _shut(stream)
+        with self._lock:
+            return b"".join(self._chunks)
+
+
+class Recorder:
+    """Records 16-bit mono audio from the default microphone.
+
+    `get_ready` opens it before anyone knows whether the user is going to talk: a microphone takes a moment, on a Mac
+    more than half a second, and the first word would be lost. `start` makes it a recording, `forget` drops it."""
+
+    def __init__(self) -> None:
+        self._take: _Take | None = None
+        self.recording = False
+
+    def get_ready(self) -> None:
+        if self._take is None:
+            self._take = _Take()
+
+    def start(self) -> None:
+        self.get_ready()
+        self.recording = True
+
+    @property
+    def problem(self) -> str:
+        """Why the microphone could not be opened."""
+        return self._take.problem if self._take is not None else ""
+
+    @property
+    def first_sound_s(self) -> float:
+        return self._take.first_sound_s if self._take is not None else 0.0
+
+    @property
+    def hears(self) -> bool:
+        """Whether sound arrives by now. What is said before that is lost."""
+        return self.first_sound_s > 0
+
     def level(self) -> float:
         """How loud it is right now: 0 is silence, 1 somebody speaking up close."""
-        with self._lock:
-            latest = b"".join(self._chunks[-LEVEL_CHUNKS:])
+        latest = self._take.latest() if self._take is not None else b""
         return min(1.0, (loudness(latest) / LOUD_VOICE) ** 0.5)
 
     def stop(self) -> bytes:
         """Close the microphone and return what was recorded."""
-        stream, self._stream = self._stream, None
-        if stream is None:
-            return b""
-        with contextlib.suppress(Exception):  # the device may have gone away; keep what was recorded
-            stream.stop()
-            stream.close()
-        with self._lock:
-            return b"".join(self._chunks)
+        take, self._take, self.recording = self._take, None, False
+        return take.end() if take is not None else b""
+
+    def forget(self) -> None:
+        """It was a tap. In the background: closing a microphone takes a moment too, and the bar is to open now."""
+        take, self._take, self.recording = self._take, None, False
+        if take is not None:
+            threading.Thread(target=take.end, name="freefall-microphone-off", daemon=True).start()
+
+
+def _shut(stream) -> None:
+    with _audio_system, contextlib.suppress(Exception):  # the device may have gone away; keep what was recorded
+        stream.stop()
+        stream.close()
 
 
 def loudness(block: bytes) -> float:
@@ -289,25 +354,23 @@ class Listener:
 
             self._segmenter = Segmenter()  # a new room to measure
             self._last_audio = time.monotonic()
-            self._stream = sounddevice.RawInputStream(
-                samplerate=RATE_HZ,
-                channels=1,
-                dtype="int16",
-                blocksize=int(RATE_HZ * BLOCK_S),
-                callback=self._on_audio,
-            )
-            self._stream.start()
+            with _audio_system:
+                self._stream = sounddevice.RawInputStream(
+                    samplerate=RATE_HZ,
+                    channels=1,
+                    dtype="int16",
+                    blocksize=int(RATE_HZ * BLOCK_S),
+                    callback=self._on_audio,
+                )
+                self._stream.start()
         except Exception as exc:  # PortAudio raises its own error types
             self._stream = None
             raise VoiceError(f"The microphone could not be opened: {exc}") from exc
 
     def stop(self) -> None:
         stream, self._stream = self._stream, None
-        if stream is None:
-            return
-        with contextlib.suppress(Exception):  # the device may have gone away
-            stream.stop()
-            stream.close()
+        if stream is not None:
+            _shut(stream)
 
     def take_loudest(self) -> float:
         """The loudest the microphone got since this was last asked. For telling a

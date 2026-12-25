@@ -412,6 +412,26 @@ def looks() -> None:
     check("the windows can be drawn", len(list(OUT.glob("window-*.png"))) > 5, said[-1500:])
 
 
+HEARD = """
+import time
+from freefall_win import voice
+recorder, began = voice.Recorder(), time.monotonic()
+recorder.start()
+while not (recorder.hears or recorder.problem) and time.monotonic() - began < 10:
+    time.sleep(0.01)
+print("first sound after", round(recorder.first_sound_s, 2), "s", recorder.problem)
+began = time.monotonic()
+recorder.stop()
+print("let go in", round(time.monotonic() - began, 2), "s")
+"""
+
+
+def microphone() -> None:
+    """A real one, or a Mac without: either way nothing may hang. The app itself opens it in the background."""
+    said = run(sys.executable, "-c", HEARD, limit=30)
+    check("the microphone is opened and let go", "let go in" in said, said[-400:])
+
+
 def in_a_notch() -> None:
     said = run(sys.executable, "-u", str(HERE / "notch.py"), str(OUT))
     check("the windows hang from a notch", said.endswith("problems: none"), f"\n{said[-5000:]}")
@@ -453,7 +473,7 @@ def main() -> int:
     )
     prepare()
     allow(mac_app.IDENTIFIER)
-    for step in (keys, pictures, looks, in_a_notch):
+    for step in (keys, pictures, looks, in_a_notch, microphone):
         try:
             step()
         except Exception as exc:  # noqa: BLE001 - the rest is worth knowing too

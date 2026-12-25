@@ -1,5 +1,6 @@
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -34,25 +35,88 @@ def microphone(monkeypatch):
     return streams
 
 
+def until(condition, seconds=10.0) -> bool:
+    """The microphone opens and closes in the background. Waits only as long as that takes."""
+    deadline = time.perf_counter() + seconds
+    while not condition() and time.perf_counter() < deadline:
+        time.sleep(0.002)
+    return condition()
+
+
+def hear(stream, sound: bytes) -> None:
+    stream.options["callback"](sound, len(sound) // 2, None, None)
+
+
 def test_recording_collects_audio_until_stopped(microphone):
     recorder = voice.Recorder()
 
     recorder.start()
-    recorder._on_audio(b"\x01\x00" * 10, 10, None, None)
-    recorder._on_audio(b"\x02\x00" * 10, 10, None, None)
+    assert until(lambda: microphone and microphone[0].started) and recorder.recording and not recorder.hears
+    hear(microphone[0], b"\x01\x00" * 10)
+    hears = recorder.hears
+    hear(microphone[0], b"\x02\x00" * 10)
     recorded = recorder.stop()
 
-    assert recorded == b"\x01\x00" * 10 + b"\x02\x00" * 10
+    assert hears and recorded == b"\x01\x00" * 10 + b"\x02\x00" * 10
     assert microphone[0].options["samplerate"] == 24000 and microphone[0].closed and not recorder.recording
+
+
+def test_what_is_said_before_talking_counts_is_kept(microphone):
+    """The first word: it is often said while the shortcut could still be a tap."""
+    recorder = voice.Recorder()
+
+    recorder.get_ready()
+    assert until(lambda: microphone and microphone[0].started) and not recorder.recording
+    hear(microphone[0], b"\x01\x00" * 10)
+    recorder.start()
+    hear(microphone[0], b"\x02\x00" * 10)
+
+    assert recorder.stop() == b"\x01\x00" * 10 + b"\x02\x00" * 10 and len(microphone) == 1
+
+
+def test_a_tap_closes_the_microphone_and_leaves_nothing_for_the_next_recording(microphone):
+    recorder = voice.Recorder()
+    recorder.get_ready()
+    assert until(lambda: microphone and microphone[0].started)
+    hear(microphone[0], b"\x01\x00" * 10)
+
+    recorder.forget()
+    assert until(lambda: microphone[0].closed)
+    recorder.start()
+    assert until(lambda: len(microphone) == 2 and microphone[1].started)
+    hear(microphone[0], b"\x07\x00" * 10)  # the old one's last sound comes late
+    hear(microphone[1], b"\x02\x00" * 10)
+
+    assert recorder.stop() == b"\x02\x00" * 10
+
+
+@pytest.mark.parametrize("end", ["forget", "stop"])
+def test_a_microphone_that_opens_after_it_was_let_go_is_closed_again(monkeypatch, end):
+    streams, may_open = [], threading.Event()
+
+    def slow(**options):
+        may_open.wait(10)
+        streams.append(FakeStream(**options))
+        return streams[-1]
+
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(RawInputStream=slow))
+    recorder = voice.Recorder()
+    recorder.start()
+
+    getattr(recorder, end)()
+    may_open.set()
+
+    assert not recorder.recording and until(lambda: bool(streams) and streams[0].closed)
 
 
 def test_recording_stops_growing_at_the_time_limit(microphone):
     recorder = voice.Recorder()
     recorder.start()
+    assert until(lambda: microphone and microphone[0].started)
     second = b"\x00\x00" * voice.RATE_HZ
 
     for _ in range(int(voice.MAX_TALK_S) + 5):
-        recorder._on_audio(second, voice.RATE_HZ, None, None)
+        hear(microphone[0], second)
 
     assert len(recorder.stop()) == int(voice.MAX_TALK_S) * len(second)
 
@@ -63,6 +127,8 @@ def test_starting_twice_keeps_one_microphone_and_stop_without_start_is_empty(mic
     assert recorder.stop() == b""
     recorder.start()
     recorder.start()
+    assert until(lambda: microphone and microphone[0].started)
+    recorder.stop()
 
     assert len(microphone) == 1
 
@@ -74,9 +140,11 @@ def test_a_microphone_that_will_not_open_is_reported_for_the_user(monkeypatch):
     monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(RawInputStream=refuse))
     recorder = voice.Recorder()
 
-    with pytest.raises(voice.VoiceError, match="no input device"):
-        recorder.start()
-    assert not recorder.recording
+    recorder.start()
+
+    assert until(lambda: bool(recorder.problem)) and "no input device" in recorder.problem
+    recorder.stop()
+    assert not recorder.recording and recorder.problem == ""
 
 
 def test_transcribing_without_a_usable_model_says_why(monkeypatch):
