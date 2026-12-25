@@ -115,10 +115,12 @@ def seconds_used(pid: int) -> float:
 def opened(app: Path) -> int:
     from freefall_win import settings, updates
 
+    running = updates.folder() / "running.json"
+    running.unlink(missing_ok=True)  # from the last time
     began = time.monotonic()
     run("/usr/bin/open", "-n", "-a", str(app), "--args", "--ask", "a request from another program")
     pid = wait_for(lambda: pid_of(app)) or 0
-    up = wait_for(lambda: (updates.folder() / "running.json").is_file(), 60)
+    up = wait_for(running.is_file, 60)
     check("the app opens", bool(pid and up), f"{time.monotonic() - began:.1f} s")
     time.sleep(3)
     logged = settings.log_dir() / "transcript.log"

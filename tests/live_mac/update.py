@@ -16,8 +16,12 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import run as live
+
+if TYPE_CHECKING:
+    from freefall_win.updates import Install
 
 NEXT, BROKEN = "0.99.0", "0.99.1"
 CODE = Path(__file__).resolve().parents[2]
@@ -49,7 +53,7 @@ def running() -> str:
         return ""
 
 
-def change_over(app: Path, version: str, code: Path) -> None:
+def change_over(app: Path, install: Install, version: str, code: Path) -> None:
     """What the app does by itself once a release is out, with the code from here in the place of the release."""
     from freefall_win import updates
 
@@ -58,8 +62,10 @@ def change_over(app: Path, version: str, code: Path) -> None:
     updates.fetch(version, threading.Event())
     print(f"fetched and tried {version}: {time.monotonic() - began:.1f} s", flush=True)
     pid, make_job = live.pid_of(app), updates.make_job
+    if not pid:
+        raise RuntimeError("no Freefall runs that could be changed over")
     updates.make_job = lambda *what: dataclasses.replace(make_job(*what), pid=pid)
-    helper = updates.hand_over(version, updates.find_install())
+    helper = updates.hand_over(version, install)
     updates.make_job = make_job
     began = time.monotonic()
     updates.go(helper)
@@ -75,12 +81,13 @@ def main() -> int:
     from freefall_win import __version__, mac_app, updates
 
     app = mac_app.place()
-    live.check("it came from GitHub", updates.find_install().kind == updates.INSTALLED, updates.find_install())
+    install = updates.find_install()  # asked once: the newer versions come from a folder, not from GitHub
+    live.check("it came from GitHub", install.kind == updates.INSTALLED, install)
     signed = live.run("/usr/bin/codesign", "-dvvv", str(app))
     live.opened(app)
     live.check("the old version runs", running() == __version__, running())
 
-    change_over(app, NEXT, made(NEXT))
+    change_over(app, install, NEXT, made(NEXT))
     pid = live.wait_for(lambda: live.pid_of(app)) or 0
     live.check("the new version runs", running() == NEXT and bool(pid), running())
     live.check("macOS sees the same app", live.run("/usr/bin/codesign", "-dvvv", str(app)) == signed)
@@ -89,10 +96,10 @@ def main() -> int:
     live.SAID.unlink(missing_ok=True)
     live.ask_something_simple(pid)  # needs the permissions that the user gave the old version
 
-    change_over(app, BROKEN, made(BROKEN, starts=False))
+    change_over(app, install, BROKEN, made(BROKEN, starts=False))
     pid = live.wait_for(lambda: live.pid_of(app)) or 0
     live.check("a version that does not start is taken back", bool(live.wait_for(lambda: running() == NEXT)), running())
-    left = [p.name for p in updates.find_install().folder.parent.glob(".freefall*")]
+    left = [p.name for p in install.folder.parent.glob(".freefall*")]
     live.check("nothing is left of it", bool(pid) and not left, left)
     print(updates.log_path().read_text(encoding="utf-8")[-6000:])
     print("problems:", live.problems or "none")
