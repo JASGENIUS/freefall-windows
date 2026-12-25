@@ -722,6 +722,42 @@ def test_a_tap_opens_the_bar_and_a_second_tap_closes_it(world, monkeypatch):
     assert opened and not ctl.prompt.isVisible() and not ctl._hotkey_timer.isActive()
 
 
+def test_what_there_is_to_say_while_the_bar_is_open_is_said_in_the_bar(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+    on_the_phone = []
+    ctl.hud.says.connect(lambda card: on_the_phone.append(card.text))
+    ctl.open_prompt()
+    ctl.prompt.field.setText("sort my")
+
+    ctl._notice("The microphone is gone.")
+
+    assert ctl.prompt.isVisible() and ctl.prompt.field.text() == "sort my" and not ctl.hud.isVisible()
+    assert ctl.prompt.note.text() == "The microphone is gone." == on_the_phone[-1]
+
+
+def test_the_bar_makes_room_for_a_card(world, monkeypatch):
+    ctl = make(world, monkeypatch)
+    ctl.open_prompt()
+
+    ctl.hud.show_busy("Thinking")  # a request from the phone
+
+    assert ctl.hud.isVisible() and not ctl.prompt.isVisible()
+
+
+def test_the_listening_sign_is_gone_as_soon_as_the_bar_or_a_card_is_there(world, monkeypatch):
+    ctl = make(world, monkeypatch, LISTENING, connected=False)
+    ctl.start()
+    ctl._sync_pill()
+    shown = [pill.isVisible() for pill in ctl._pills.all]
+    ctl.open_prompt()
+    with_bar = [pill.isVisible() for pill in ctl._pills.all]
+    ctl.prompt.close_bar()
+    ctl._sync_pill()
+    ctl._notice("Something to read.")
+
+    assert any(shown) and not any(with_bar) and not any(pill.isVisible() for pill in ctl._pills.all)
+
+
 def test_the_speech_model_rests_after_a_quiet_while_and_is_there_again_for_the_next_words(world, monkeypatch):
     monkeypatch.setattr(controller_module.desk, "SPEECH_RESTS_AFTER_S", 300)
     ctl = make(world, monkeypatch)

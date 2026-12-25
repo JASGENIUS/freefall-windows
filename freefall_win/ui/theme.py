@@ -65,10 +65,10 @@ PILL_HEIGHT = 28
 BUTTON_HEIGHT = 32  # Qt draws square corners when a radius is more than half the height
 CHIP_HEIGHT = 28
 FROM_TOP = 0  # panels hang from the edge itself
-NOTCH_CARD_WIDTH = 420
-EAR = 44  # how far the shape reaches out beside the notch, when there is only a small sign on it
+BESIDE_NOTCH = 67.5  # how far the bar and the card reach out on each side of a notch
+EAR = 38  # how far the shape reaches out beside the notch, when there is only a small sign on it
 EAR_CHIP_HEIGHT = 22
-NOTCH_RADIUS, LOW_RADIUS, TALL_RADIUS = 9, 11, 20  # at the bottom: the notch, a small sign, a bar or a card
+NOTCH_RADIUS, LOW_RADIUS, TALL_RADIUS = 9, 11, 18  # at the bottom: the notch, a small sign, a bar or a card
 NOTCH_FLARE, LOW_FLARE, FLARE = 5, 6, 10  # where the shape leaves the edge of the screen
 ART = Path(__file__).parent / "art"
 
@@ -139,8 +139,13 @@ def dress(app: QApplication) -> None:
     app.styleHints().colorSchemeChanged.connect(lambda _scheme: _colour(app))
 
 
-def panel_style(greys: Shade, chip_height: int = CHIP_HEIGHT) -> str:
-    """What is on a panel that lies over other windows."""
+def panel_style(greys: Shade, *, in_notch: bool = False) -> str:
+    """What is on a panel that lies over other windows. In a notch there is no room for chips: they are words."""
+    words = f"""
+QPushButton#quiet, QPushButton#mode {{ background: transparent; padding: 0; color: {greys.soft}; }}
+QPushButton#quiet:hover, QPushButton#mode:hover, QPushButton#mode[active="true"] {{ color: {greys.ink}; }}
+QPushButton#mode[active="true"] {{ background: transparent; }}
+"""
     return f"""
 QLabel {{ color: {greys.ink}; background: transparent; }}
 QLabel#soft {{ color: {greys.soft}; }}
@@ -162,10 +167,11 @@ QPushButton {{
 QPushButton:hover {{ background: {greys.picked}; }}
 QPushButton:focus {{ border-color: {greys.edge}; }}
 QPushButton#solid {{ background: {greys.ink}; color: {greys.on_ink}; padding: 0 20px; }}
-QPushButton#quiet, QPushButton#mode {{ border-radius: {chip_height // 2}px; padding: 0 12px; }}
-QPushButton#quiet {{ color: {greys.soft}; background: transparent; padding: 0 {6 if chip_height == CHIP_HEIGHT else 0}px; }}
+QPushButton#quiet, QPushButton#mode {{ border-radius: {CHIP_HEIGHT // 2}px; padding: 0 12px; }}
+QPushButton#quiet {{ color: {greys.soft}; background: transparent; padding: 0 6px; }}
 QPushButton#quiet:hover {{ color: {greys.ink}; }}
 QPushButton#mode[active="true"] {{ background: {greys.ink}; color: {greys.on_ink}; }}
+{words if in_notch else ""}
 """
 
 

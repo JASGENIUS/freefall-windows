@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from ..system import desk
 from . import theme
+from .notch import wide_beside
 from .widgets import FloatingPanel, StepMarks
 
 HIDE_BASE_MS = 5000
@@ -39,8 +40,8 @@ SIDE, BESIDE = 18, 12  # around everything, and between the parachute and the wo
 CHUTE = 26
 BODY_WIDTH = theme.HUD_WIDTH - 2 * SIDE - CHUTE - BESIDE
 MARGINS = (SIDE, 14, SIDE, 16)
-NOTCH_SIDE = 20
-NOTCH_MARGINS = (NOTCH_SIDE, 6, NOTCH_SIDE, 16)  # below the notch
+NOTCH_SIDE = 18
+NOTCH_MARGINS = (NOTCH_SIDE, 5, NOTCH_SIDE, 16)  # below the notch
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ def _label(font: QFont, name: str = "") -> QLabel:
 class Hud(FloatingPanel):
     confirm_answered = Signal(str, bool)
     says = Signal(object)  # the Card, each time it is another one
+    comes = Signal()  # it is about to be shown: whatever else hangs there has to go
 
     def __init__(self) -> None:
         super().__init__(theme.HUD_WIDTH, takes_focus=False, chute=CHUTE)
@@ -196,8 +198,6 @@ class Hud(FloatingPanel):
             if self._busy:
                 self.state.setText(words)
                 self._say(replace(self.card, title=words))
-                if self.notch is not None:  # the title is beside the notch, or below it when it is long
-                    self._relayout()
 
     def _set_steps(self, steps: int) -> None:
         self.marks.set_steps(steps)
@@ -226,11 +226,10 @@ class Hud(FloatingPanel):
         self._present(click_through=True)
 
     def show_step(self, line: str) -> None:
-        metrics = QFontMetrics(self.step.font())
-        self.step.setText(metrics.elidedText(line, Qt.TextElideMode.ElideRight, self.body.maximumWidth()))
+        self._line = line
+        self._fit_step()
         self.step.show()
         self._relayout()
-        self._line = line
         self._say(replace(self.card, line=line))
 
     def show_result(self, label: str, text: str, tone: str) -> None:
@@ -243,9 +242,13 @@ class Hud(FloatingPanel):
         if text:
             self.body.setText(text[:MAX_BODY_CHARS])
             self.body.show()
-        self._say(Card("result", label, text=text, signal=theme.TONES[tone]))
+        self.say_result(label, text, tone)
         self._present(click_through=False)
         self._hide_timer.start(hide_delay_ms(text))
+
+    def say_result(self, label: str, text: str, tone: str) -> None:
+        """An answer that is on the screen somewhere else already: only the phone hears of it from here."""
+        self._say(Card("result", label, text=text, signal=theme.TONES[tone]))
 
     def show_confirm(self, confirm_id: str, summary: str, seconds: float) -> None:
         """The brain waits for a yes or no. Nothing acts while it waits, so the buttons are safe to click."""
@@ -272,7 +275,8 @@ class Hud(FloatingPanel):
         if len(summary) > MAX_SUMMARY_CHARS:
             summary = f"{summary[:MAX_SUMMARY_CHARS].rstrip()} ..."
         width_of = self.body.fontMetrics().horizontalAdvance
-        return re.sub(r"\S+", lambda w: BREAK_HERE.join(w[0]) if width_of(w[0]) > BODY_WIDTH else w[0], summary)
+        room = self.body.maximumWidth()
+        return re.sub(r"\S+", lambda w: BREAK_HERE.join(w[0]) if width_of(w[0]) > room else w[0], summary)
 
     def _dress(self, *scheme) -> None:
         super()._dress(*scheme)
@@ -341,14 +345,29 @@ class Hud(FloatingPanel):
     def _change_to(self, in_notch: bool) -> None:
         super()._change_to(in_notch)
         self._beside.setContentsMargins(*(NOTCH_MARGINS if in_notch else MARGINS))
-        self.body.setFixedWidth(theme.NOTCH_CARD_WIDTH - 2 * NOTCH_SIDE if in_notch else BODY_WIDTH)
-        for part in (self.marks, self.countdown, self.state):  # they have their place beside the notch
+        for part in (self.marks, self.countdown):  # they have their place beside the notch
             part.setVisible(not in_notch)
         if in_notch:
             self.ears.marks.set_steps(self.marks.steps)
             self.ears.note.setText(self.countdown.text())
         else:
+            self._set_words_width(BODY_WIDTH)
             self.set_width(theme.HUD_WIDTH)
+
+    def _set_words_width(self, width: int) -> None:
+        """A card in a notch is narrow: the line under the title gets a second one there."""
+        self.step.setWordWrap(self.notch is not None)
+        if width != self.body.maximumWidth():
+            self.body.setFixedWidth(width)
+            self.step.setFixedWidth(width)
+            if self.step.text():
+                self._fit_step()
+
+    def _fit_step(self) -> None:
+        """Cut the line under the title to the room there is. The end of a line can stay empty when it wraps."""
+        room = self.body.maximumWidth() * (1.75 if self.notch is not None else 1)
+        cut = QFontMetrics(self.step.font()).elidedText(self._line, Qt.TextElideMode.ElideRight, int(room))
+        self.step.setText(cut)
 
     def arrange(self) -> None:
         if self.notch is not None:
@@ -356,21 +375,16 @@ class Hud(FloatingPanel):
         super().arrange()
 
     def _arrange_in_notch(self) -> None:
-        ears = self.ears
+        ears, width = self.ears, wide_beside(self.notch)
+        self._set_words_width(width - 2 * NOTCH_SIDE)
         if self._is_small():
             self.panel.hide()
             ears.show_only(ears.bars if self.card.kind == "listening" else ears.marks)
             self.set_width(self.notch.width() + 2 * theme.EAR)
             return
-        title = self.state.text()
-        beside = ears.fits(title, theme.NOTCH_CARD_WIDTH)
-        ears.title.setText(title)
-        self.state.setVisible(not beside)
-        below = (self.state, self.step, self.body, self.work_row, self.confirm_row)
-        self.panel.setVisible(any(not part.isHidden() for part in below))
-        going = {"busy": (ears.marks,), "asking": (ears.note,)}.get(self.card.kind, ())
-        ears.show_only(*going, *((ears.title,) if beside else ()))
-        self.set_width(theme.NOTCH_CARD_WIDTH)
+        self.panel.show()
+        ears.show_only(*{"busy": (ears.marks,), "asking": (ears.note,)}.get(self.card.kind, ()))
+        self.set_width(width)
 
     def _relayout(self) -> None:
         if self._screen_rect is not None:
@@ -379,6 +393,7 @@ class Hud(FloatingPanel):
     def _present(self, *, click_through: bool) -> None:
         self._relayout()
         if not self.isVisible():
+            self.comes.emit()
             self.show()
             self._relayout()  # a window that was never shown ignores the first move
         desk.set_click_through(int(self.winId()), click_through)

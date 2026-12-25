@@ -18,7 +18,7 @@ from freefall_win.ui.prompt_bar import PromptBar
 NOTCH = (663.5, 0.0, 185.0, 32.0)
 MACBOOK = QRect(0, 33, 1512, 949)  # below its menu bar
 BESIDE_IT = QRect(1512, -98, 1920, 1055)  # another monitor
-SMALL = 272  # the sign that is there while Freefall works
+SMALL = 260  # the sign that is there while Freefall works
 
 
 @pytest.fixture
@@ -83,28 +83,49 @@ def test_the_bar_hangs_from_the_notch_and_nothing_is_hidden_behind_it(shape, sho
 
     assert bar.y() == 0 and bar.x() + bar.width() / 2 == 756
     assert parts_under_the_notch(bar) == []
-    assert black(bar)[0] == theme.PROMPT_WIDTH and 60 <= black(bar)[1] <= 84
+    assert black(bar)[0] == 320 and 60 <= black(bar)[1] <= 84
     assert shape.isVisible() and tuple(shape.size_now)[:2] == black(bar)
 
 
-def test_the_planner_stays_in_sight_beside_the_notch_while_the_user_types(shape, show):
+def test_a_wider_notch_makes_a_wider_bar_and_card(shape, show, monkeypatch):
+    """The same Mac, set to "More Space": the notch has more points."""
+    wider = (790.0, 0.0, 220.0, 38.0)
+    monkeypatch.setattr(desk, "notches", lambda: [wider])
+    bar, card, room = show(PromptBar()), show(Hud()), QRect(0, 39, 1800, 1130)
+    card.set_screen(room)
+
+    card.show_result("Done", "Sorted.", "done")
+    bar.open(room)
+    QApplication.processEvents()
+
+    assert black(bar)[0] == black(card)[0] == 356 and bar.x() + bar.width() / 2 == 900
+    assert bar.mode_chip.mapTo(bar, QPoint()).x() + bar.x() >= 790 + 220
+    assert bar.ears.height() == 38
+
+
+def test_what_is_typed_gets_the_whole_line(shape, show):
     bar = show(PromptBar())
     bar.open(MACBOOK)
+    empty = bar.planner_chip.isVisible()
 
     bar.field.setText("sort my downloads by date")
+    QApplication.processEvents()
 
-    assert bar.planner_chip.isVisible() and bar.field.width() > 400
+    assert empty and not bar.planner_chip.isVisible() and bar.field.width() > 280 and bar.mode_chip.isVisible()
 
 
-def test_every_planner_has_a_name_that_fits_beside_the_notch(shape, show):
+def test_something_to_say_while_the_user_types_goes_below_the_field(shape, show):
     bar = show(PromptBar())
     bar.open(MACBOOK)
-    for planner in settings.PLANNER_NAMES:
-        bar.show_settings(settings.Settings(planner=planner))
-        bar.place(MACBOOK)
-        QApplication.processEvents()
+    bar.field.setText("sort my")
+    low = black(bar)[1]
 
-        assert parts_under_the_notch(bar) == [], planner
+    bar.show_note("The microphone is gone. Plug it in again, or pick another one in the settings.")
+    with_note = black(bar)[1], tuple(shape.size_now)[1], bar.note.isVisible(), bar.field.text()
+    bar.open(MACBOOK)
+
+    assert with_note == (with_note[0], with_note[0], True, "sort my") and with_note[0] > low + 20
+    assert black(bar)[1] == low and not bar.note.isVisible()
 
 
 def test_on_another_monitor_the_bar_is_the_one_it_always_was(shape, show):
@@ -184,17 +205,17 @@ def test_a_pause_a_question_and_an_answer_come_down(shape, show):
     sizes = []
     card.show_busy("Paused")
     card.show_step("You are using the mouse.")
-    sizes.append((black(card), card.ears.title.text(), parts_under_the_notch(card)))
+    sizes.append((black(card), card.state.text(), parts_under_the_notch(card)))
     card.show_confirm("c1", "Move 14 files to the Trash", 42)
     QApplication.processEvents()
     asked = (card.state.isVisible(), card.allow_button.isVisible(), card.ears.note.text(), card.countdown.isVisible())
-    sizes.append((black(card), "", parts_under_the_notch(card)))
+    sizes.append((black(card), card.state.text(), parts_under_the_notch(card)))
     card.show_result("Done", "Sorted.", "done")
-    sizes.append((black(card), card.ears.title.text(), parts_under_the_notch(card)))
+    sizes.append((black(card), card.state.text(), parts_under_the_notch(card)))
 
-    assert asked == (True, True, "42 s", False)  # the title is too long to end before the notch
-    assert all(size[0] == theme.NOTCH_CARD_WIDTH and size[1] > 60 for size, _title, _under in sizes)
-    assert [title for _size, title, _under in sizes] == ["Paused", "", "Done"]
+    assert asked == (True, True, "42 s", False)
+    assert all(size[0] == 320 and size[1] > 60 for size, _title, _under in sizes)
+    assert [title for _size, title, _under in sizes] == ["Paused", "Allow this step?", "Done"]
     assert all(under == [] for _size, _title, under in sizes)
     assert not card.ears.note.isVisible() and not card.ears.marks.isVisible()
 
@@ -300,3 +321,91 @@ def test_nothing_is_left_on_the_screen_at_rest(shape, show):
     card.hide()
 
     assert not shape.isVisible() and shape._held == {} and not shape.growing
+
+
+def seen(*windows):
+    return [window for window in windows if window.isVisible() and window.windowOpacity() > 0]
+
+
+def test_only_the_last_one_can_be_seen(shape, show):
+    """One lay under the other once, and a bit of its words stuck out below."""
+    bar, card, sign = show(PromptBar()), show(Hud()), show(ListeningPill())
+    sign.show_state(MISSED, "freefall")
+    sign.present(MACBOOK)
+    card.show_result("Done", "\n".join(["line"] * 9), "done")
+    over_sign = seen(bar, card, sign)
+    bar.open(MACBOOK)
+    over_card, size = seen(bar, card, sign), tuple(shape.size_now)[:2]
+    bar.close_bar()
+
+    assert (over_sign, over_card, size) == ([card], [bar], black(bar)) and seen(bar, card, sign) == [card]
+
+
+def test_while_it_moves_only_the_shape_can_be_seen(shape, show, monkeypatch):
+    monkeypatch.setattr(desk, "animations_on", lambda: True)
+    bar, card = show(PromptBar()), show(Hud())
+    card._knows_how_to_stop = True
+
+    bar.open(MACBOOK)
+    opening = seen(bar, card), shape._comes is not None
+    until(lambda: not shape.growing)
+    there = seen(bar, card), shape._comes
+    bar.close_bar()
+    card.show_busy("Thinking")
+    changing = seen(bar, card), shape._goes is not None, shape._comes is not None
+    until(lambda: not shape.growing)
+
+    assert opening == ([], True) and there == ([bar], None) and changing == ([], True, True)
+    assert seen(bar, card) == [card] and shape._goes is shape._comes is None
+
+
+def test_no_words_stick_out_of_the_shape_while_it_grows(shape, show, monkeypatch):
+    monkeypatch.setattr(desk, "animations_on", lambda: True)
+    card = show(Hud())
+    card.show_confirm("c1", "Move 14 files to the Trash", 42)
+    shape._grow.pause()
+    shape._step(0.5)
+
+    picture = shape.grab().toImage()
+    ratio, low = picture.devicePixelRatio(), shape.size_now.height + theme.SHADOW + 1
+    below = [picture.pixelColor(x, round(low * ratio)).alpha() for x in range(0, picture.width(), 3)]
+
+    assert shape.size_now.height < black(card)[1] - 10 and set(below) == {0}
+
+
+def test_the_sign_is_low_again_as_soon_as_there_is_nothing_to_read(shape, show):
+    card = show(Hud())
+    card.show_busy("Thinking")
+    card.show_step("open Notes")
+    QApplication.processEvents()
+
+    card._told()
+
+    assert black(card) == (SMALL, 32) == tuple(shape.size_now)[:2]
+
+
+def test_a_line_that_is_too_long_for_a_narrow_card_gets_a_second_one(shape, show):
+    card = show(Hud())
+    card.show_busy("Paused")
+    card.show_step("short")
+    low = black(card)[1]
+
+    card.show_step("You are using it. Go on")  # the letters are wide where there are no fonts
+    two_lines = black(card)[1], card.step.text()
+    card.show_step("open Notes and " * 40)
+
+    assert two_lines[0] > low and two_lines[1].endswith("Go on")
+    assert black(card)[1] == two_lines[0] and card.step.text().endswith("\u2026")
+
+
+def test_a_line_that_was_cleared_does_not_come_back_with_another_notch(shape, show, monkeypatch):
+    card = show(Hud())
+    card.show_busy("Paused")
+    card.show_step("open Notes")
+    card.clear()
+    monkeypatch.setattr(desk, "notches", lambda: [(790.0, 0.0, 220.0, 38.0)])
+    card.set_screen(QRect(0, 39, 1800, 1130))
+
+    card.show_result("Done", "Sorted.", "done")
+
+    assert card.step.text() == ""

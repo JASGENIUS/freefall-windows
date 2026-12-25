@@ -117,6 +117,8 @@ class Controller(SpeechControl, PhoneControl, QObject):
         self.incoming.connect(self._on_event)
         self.listened.connect(self._on_listened)
         self.prompt.submitted.connect(self.submit)
+        self.hud.comes.connect(self.prompt.close_bar)
+        self.hud.comes.connect(self._pills.hide)
         self.prompt.planner_toggled.connect(self._toggle_planner)
         self.prompt.mode_toggled.connect(self._toggle_mode)
         self.hud.confirm_answered.connect(self._answer_confirm)
@@ -459,6 +461,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
             return
         self._drop_waiting()  # the user is about to ask for something else
         self.hud.hide()
+        self._pills.hide()
         self.prompt.open(self._screen_rect())
 
     def submit(self, text: str) -> None:
@@ -542,6 +545,10 @@ class Controller(SpeechControl, PhoneControl, QObject):
         self._next_from_phone()
 
     def _notice(self, text: str, *, tone: str = "error", label: str = "Problem") -> None:
+        if self.prompt.isVisible():  # the user is typing: leave them the bar, and say it there
+            self.prompt.show_note(text)
+            self.hud.say_result(label, text, tone)
+            return
         self.hud.set_screen(self._screen_rect())
         self.hud.clear()
         self.hud.show_result(label, text, tone)

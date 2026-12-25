@@ -101,7 +101,7 @@ def main() -> int:
     check("the bar is over the menu bar", box(windows[0])[1] == 0 and windows[0]["kCGWindowLayer"] == LAYER, windows)
     check("the bar is in front of its shape", numbers[:2] == [bar_number, shape_number], numbers)
     check("it is in the middle", abs(box(windows[0])[0] + box(windows[0])[2] / 2 - middle) <= 1, box(windows[0]))
-    check("a click on its black goes to the bar", hit(middle + 200, 60) == bar_number, hit(middle + 200, 60))
+    check("a click on its black goes to the bar", hit(middle + 140, 60) == bar_number, hit(middle + 140, 60))
     check("a click beside the notch too", hit(middle - 100, 5) == bar_number, hit(middle - 100, 5))
     check("a click below it does not", hit(middle, 120) not in (bar_number, shape_number), hit(middle, 120))
 

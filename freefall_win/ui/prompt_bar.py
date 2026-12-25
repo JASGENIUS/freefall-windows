@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QFont, QKeyEvent
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 from .. import protocol, settings
 from ..system import desk
 from ..words import NOTES_APP
 from . import theme
+from .notch import wide_beside
 from .widgets import ANY_WIDTH, FloatingPanel
 
 PLACEHOLDER = "What should I do?"
 MAX_REQUEST_CHARS = 2000
 MARGINS = (16, 10, 12, 11)
-NOTCH_MARGINS = (18, 5, 18, 13)  # below the notch
+NOTCH_SIDE = 18
+NOTCH_MARGINS = (NOTCH_SIDE - 4, 5, NOTCH_SIDE, 14)  # below the notch. A field keeps its words 4 from its edge
+NOTE_BELOW = 14
 
 
 def spoken_example(wake_word: str) -> str:
@@ -47,7 +50,11 @@ class PromptBar(FloatingPanel):
         self.mode_chip.clicked.connect(self.mode_toggled)
 
         # One row: small enough to sit at the top of the screen without covering much.
-        self._row = row = QHBoxLayout(self.panel)
+        lines = QVBoxLayout(self.panel)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(0)
+        self._row = row = QHBoxLayout()
+        lines.addLayout(row)
         row.setContentsMargins(*MARGINS)
         row.setSpacing(8)
         row.addWidget(self.chute)
@@ -55,6 +62,15 @@ class PromptBar(FloatingPanel):
         row.addWidget(self.field, 1)
         row.addWidget(self.planner_chip)
         row.addWidget(self.mode_chip)
+        self.note = QLabel()
+        self.note.setObjectName("soft")
+        self.note.setFont(theme.text_font(13))
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note.setWordWrap(True)
+        self.note.hide()
+        lines.addWidget(self.note)
+        self._screen_rect = QRect()
+        self._set_note_width(theme.PROMPT_WIDTH, MARGINS[0])
         self.show_settings(settings.Settings())
 
     @staticmethod
@@ -70,28 +86,41 @@ class PromptBar(FloatingPanel):
 
     def _make_room(self, text: str) -> None:
         """The bar is small: once there is something typed, the words get the planner's place."""
-        self.planner_chip.setVisible(not text or self.notch is not None)
+        self.planner_chip.setVisible(not text)
+
+    def _set_note_width(self, width: int, side: int) -> None:
+        self.note.setContentsMargins(side, 0, side, NOTE_BELOW)
+        self.note.setFixedWidth(width)  # a fixed width makes a wrapped label's height exact
+
+    def show_note(self, text: str) -> None:
+        """Something to say while the bar is open. It goes below the field: a card would lie over the bar or under it."""
+        self.note.setText(text)
+        self.note.setVisible(bool(text))
+        left, top, right, below = NOTCH_MARGINS if self.notch is not None else MARGINS
+        self._row.setContentsMargins(left, top, right, NOTE_BELOW // 2 if text else below)
+        if self.isVisible():
+            self.place(self._screen_rect)
 
     def _change_to(self, in_notch: bool) -> None:
-        """Beside a notch there is room for the two buttons, and the words have the row below to themselves."""
+        """In a notch the mode is beside it, and the words have the row below."""
         super()._change_to(in_notch)
-        if in_notch:
-            self.ears.row.insertWidget(1, self.planner_chip)
-            self.ears.row.addWidget(self.mode_chip)
-            self.ears.show_only()
-        else:
-            self._row.addWidget(self.planner_chip)
-            self._row.addWidget(self.mode_chip)
+        (self.ears.row if in_notch else self._row).addWidget(self.mode_chip)
+        self.ears.show_only()
         self._row.setContentsMargins(*(NOTCH_MARGINS if in_notch else MARGINS))
+        self.field.setFont(theme.text_font(15 if in_notch else 16))
         for chip in (self.planner_chip, self.mode_chip):
             chip.setFixedHeight(theme.EAR_CHIP_HEIGHT if in_notch else theme.CHIP_HEIGHT)
             chip.setFont(theme.text_font(12.5 if in_notch else 13, QFont.Weight.Medium))
-        self._make_room(self.field.text())
 
     def arrange(self) -> None:
         super().arrange()
-        room = ANY_WIDTH if self.notch is None else self.ears.room(theme.PROMPT_WIDTH)
-        self.planner_chip.setMaximumWidth(room)
+        width, side, room = theme.PROMPT_WIDTH, MARGINS[0], ANY_WIDTH
+        if self.notch is not None:
+            width, side = wide_beside(self.notch), NOTCH_SIDE
+            room = self.ears.room(width, self.notch)
+        self.set_width(width)
+        self._set_note_width(width, side)
+        self.mode_chip.setMaximumWidth(room)
 
     def show_settings(self, current: settings.Settings) -> None:
         acting = current.effective_mode == protocol.MODE_DRIVE
@@ -111,9 +140,10 @@ class PromptBar(FloatingPanel):
             self.field.setPlaceholderText(PLACEHOLDER)
         self.field.setToolTip(f"{what} Enter to send, Esc to close, {talk}.")
 
-    def open(self, screen_rect) -> None:
-        self._previous_window = desk.foreground_window()
+    def open(self, screen_rect: QRect) -> None:
+        self._previous_window, self._screen_rect = desk.foreground_window(), screen_rect
         self.field.clear()
+        self.show_note("")
         self.place(screen_rect)
         self.show()
         self.raise_()

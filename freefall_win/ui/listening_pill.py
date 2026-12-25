@@ -76,6 +76,8 @@ class ListeningPill(FloatingPanel):
             self.ears.bars.show_level(*LOUD.get(self.state, LOUD[IDLE]))
             self.ears.show_only(self.ears.bars)
             self.set_width(self.notch.width() + 2 * theme.EAR)
+            self.ears.sit(self.notch, low=True)  # with words below it too: it is no wider then
+            return
         super().arrange()
 
     def present(self, screen_rect) -> None:

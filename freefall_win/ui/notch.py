@@ -1,24 +1,26 @@
 """Freefall in the notch of a MacBook: where the notch is, the black shape that grows out of it, and what sits beside it.
 
 The bar, the card and the listening sign stay windows of their own. Behind them is one shape for all three, which goes
-from the size of one to the size of the next and back into the notch. At rest there is no window at all."""
+from the size of one to the size of the next and back into the notch. Only one of them can be seen at a time. While the
+shape moves, it draws a picture of what is on it, cut to its outline, and the window itself waits until it has arrived.
+At rest there is no window at all."""
 
 from __future__ import annotations
 
 from typing import NamedTuple
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from ..system import desk
 from . import theme
 
-GROW_MS = 260
+GROW_MS = 220
 MENU_BAR_REACH = 60  # how far below the top of the screen the room for windows may start, on a screen with a notch
 SHADOW_STRENGTH = 13
 SHADOW_FROM = 14.0  # the shadow starts below the edge of the screen, or it would be a smudge on the menu bar
-ROOM = (theme.PROMPT_WIDTH + 2 * theme.SHADOW, 480)  # of the window with the shape: enough for nearly every answer
+ROOM = (420, 480)  # of the window with the shape: enough for nearly every answer
 
 
 def notch_on(area: QRect) -> QRectF | None:
@@ -28,6 +30,16 @@ def notch_on(area: QRect) -> QRectF | None:
         if across and -1 <= area.top() - top <= MENU_BAR_REACH:
             return QRectF(left, top, width, height)
     return None
+
+
+def even(width: float) -> int:
+    """Of a window in a notch: its middle has to be a whole point."""
+    return 2 * round(width / 2)
+
+
+def wide_beside(notch: QRectF) -> int:
+    """How wide the bar and the card are. A notch is wider when the Mac is set to show more."""
+    return even(notch.width() + 2 * theme.BESIDE_NOTCH)
 
 
 class Size(NamedTuple):
@@ -68,7 +80,7 @@ def outline(middle: float, size: Size) -> QPainterPath:
 
 
 class Shape(QWidget):
-    """The black shape. Whoever shows something in the notch holds it, and the last one says how big it is."""
+    """The black shape. Whoever shows something in the notch holds it. The last one is seen, and says how big it is."""
 
     _shared: Shape | None = None
 
@@ -88,11 +100,16 @@ class Shape(QWidget):
         self._held: dict[QWidget, tuple[QRectF, Size]] = {}  # the newest last
         self._notch = QRectF()
         self.size_now = self._from = self._to = Size(0, 0, 0, 0)
+        self._part = 1.0  # of the way from one size to the other
+        self._comes: QPixmap | None = None
+        self._goes: QPixmap | None = None
+        self._goes_from = 0.0  # how much of it could be seen when it had to go
+        self._fades_in = True  # what comes. Not when a window only changes what it says: it would be empty for a moment
         self._grow = QVariantAnimation(self)
         self._grow.setDuration(GROW_MS)
         self._grow.setStartValue(0.0)
         self._grow.setEndValue(1.0)
-        self._grow.setEasingCurve(QEasingCurve.Type.OutQuart)
+        self._grow.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._grow.valueChanged.connect(self._step)
         self._grow.finished.connect(self._arrived)
 
@@ -100,33 +117,60 @@ class Shape(QWidget):
     def growing(self) -> bool:
         return self._grow.state() == QVariantAnimation.State.Running
 
+    @property
+    def seen(self) -> QWidget | None:
+        """Whose words are on it."""
+        return next(reversed(self._held), None)
+
     def hold(self, who: QWidget, notch: QRectF, size: Size) -> None:
         """Be as big as `who` is, from now until it lets go."""
-        if self._held.get(who) == (notch, size) and next(reversed(self._held)) is who:
+        before = self.seen
+        if before is who and self._held[who] == (notch, size):
+            if self.growing:  # other words, on the way
+                self._comes = who.grab()
+                self.update()
             return
+        if before is not None:
+            self._send_off(before if before is not who else None)
         self._held.pop(who, None)
         self._held[who] = (notch, size)
+        self._fades_in = before is not who
         self._follow()
 
     def let_go(self, who: QWidget) -> None:
-        if self._held.pop(who, None) is not None:
+        if who not in self._held:
+            return
+        seen = self.seen is who
+        if seen:
+            self._send_off(who)
+            self._fades_in = True
+        del self._held[who]
+        if seen:
             self._follow()
 
+    def _send_off(self, who: QWidget | None) -> None:
+        """What is on the shape has to go. It fades from how much of it there is now."""
+        self._goes_from = _shown(self._part) if self.growing else 1.0
+        self._goes = who.grab() if who is not None and desk.animations_on() else None
+
     def _follow(self) -> None:
-        if self._held:
-            notch, size = next(reversed(self._held.values()))
-        else:
-            notch, size = self._notch, _of_the_notch(self._notch)
+        who = self.seen
+        notch, size = self._held[who] if who is not None else (self._notch, _of_the_notch(self._notch))
         if not self.isVisible() or notch != self._notch:
-            self._notch, self.size_now = notch, _of_the_notch(notch)
+            self._notch, self.size_now, self._goes = notch, _of_the_notch(notch), None
+        elif self._goes is not None and self.growing and self._comes is None:
+            self._goes_from = min(self._goes_from, _gone(self._part))
         self._make_room(size)
-        self._from, self._to = self.size_now, size
+        self._from, self._to, self._part = self.size_now, size, 0.0
+        for window in self._held:
+            window.setWindowOpacity(0.0)
         if not self.isVisible():
             self.show()
             desk.hide_from_capture(int(self.winId()))
             desk.set_click_through(int(self.winId()), True)
         self._grow.stop()
         if desk.animations_on():
+            self._comes = who.grab() if who is not None else None
             self._grow.start()
         else:
             self._step(1.0)
@@ -140,13 +184,16 @@ class Shape(QWidget):
         self.setGeometry(left, round(self._notch.y()), width, height)
 
     def _step(self, part: float) -> None:
-        before = self.size_now
+        before, self._part = self.size_now, part
         self.size_now = self._from.towards(self._to, part)
         self.update(self._reach(before).united(self._reach(self.size_now)))
 
     def _arrived(self) -> None:
-        if not self._held:
+        self._comes = self._goes = None
+        if self.seen is None:
             self.hide()
+        else:
+            self.seen.setWindowOpacity(1.0)
 
     def _middle(self) -> float:
         return self._notch.center().x() - self.x()
@@ -169,6 +216,27 @@ class Shape(QWidget):
             painter.drawRoundedRect(below.adjusted(-reach, 0, reach, reach), size.radius + reach, size.radius + reach)
         painter.setBrush(QColor(theme.NOTCH.card))
         painter.drawPath(outline(middle, size))
+        self._paint_words(painter, outline(middle, size))
+
+    def _paint_words(self, painter: QPainter, inside: QPainterPath) -> None:
+        """While it moves: what was on it goes, what will be on it comes, and nothing sticks out."""
+        painter.setClipPath(inside)
+        comes = _shown(self._part) if self._fades_in else 1.0
+        for picture, strength in ((self._goes, self._goes_from * _gone(self._part)), (self._comes, comes)):
+            if picture is not None and strength > 0:
+                painter.setOpacity(strength)
+                wide = picture.deviceIndependentSize().width()
+                painter.drawPixmap(QPointF(self._middle() - wide / 2, 0), picture)
+
+
+def _shown(part: float) -> float:
+    """How much of the new words can be seen when the shape is `part` of the way there."""
+    return min(1.0, max(0.0, (part - 0.35) / 0.5))
+
+
+def _gone(part: float) -> float:
+    """How much of the old words is left."""
+    return max(0.0, 1.0 - part / 0.4)
 
 
 def _of_the_notch(notch: QRectF) -> Size:
@@ -205,20 +273,20 @@ class SoundBars(QWidget):
 
 
 class Ears(QWidget):
-    """The strip beside the notch: the parachute and a word or two on the left, how it is going on the right."""
+    """The strip beside the notch: the parachute on the left, how it is going on the right."""
 
-    BESIDE = 7
-    LOW_SIDE, SIDE = 12, 17  # from the end of the shape to what is on it
+    LOW_SIDE, SIDE = 11, 16  # from the end of the shape to what is on it
 
     def __init__(self, chute: QWidget, marks: QWidget) -> None:
         super().__init__()
         self.chute, self.marks, self.bars = chute, marks, SoundBars()
-        self.title, self.note = _words(14, QFont.Weight.DemiBold), _words(12.5, QFont.Weight.Medium, "soft")
-        self._notch = QRectF()
+        self.note = QLabel()
+        self.note.setObjectName("soft")
+        self.note.setFont(theme.text_font(12.5, QFont.Weight.Medium))
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.row = QHBoxLayout(self)
-        self.row.setSpacing(self.BESIDE)
-        for part in (chute, self.title):
-            self.row.addWidget(part)
+        self.row.setSpacing(0)
+        self.row.addWidget(chute)
         self.row.addStretch(1)
         for part in (marks, self.bars, self.note):
             self.row.addWidget(part)
@@ -226,28 +294,15 @@ class Ears(QWidget):
         self.hide()
 
     def sit(self, notch: QRectF, *, low: bool) -> None:
-        self._notch = notch
         self.setFixedHeight(round(notch.height()))
         side = self.LOW_SIDE if low else self.SIDE
         self.row.setContentsMargins(side, 0, side, 0)
 
-    def room(self, width: int) -> int:
-        """From the parachute to where the notch begins, on a panel that is `width` wide."""
-        begins = self.SIDE + self.chute.width() + self.BESIDE
-        return int((width - self._notch.width()) / 2 - begins - self.BESIDE)
-
-    def fits(self, words: str, width: int) -> bool:
-        return self.title.fontMetrics().horizontalAdvance(words) <= self.room(width)
+    def room(self, width: float, notch: QRectF) -> int:
+        """Beside the notch, for what is at the right end."""
+        return int((width - notch.width()) / 2) - self.SIDE
 
     def show_only(self, *parts: QWidget) -> None:
-        """Which of the words, marks, bars and note are there."""
-        for part in (self.title, self.marks, self.bars, self.note):
+        """Which of the marks, bars and note is there."""
+        for part in (self.marks, self.bars, self.note):
             part.setVisible(part in parts)
-
-
-def _words(pixels: float, weight: QFont.Weight, name: str = "") -> QLabel:
-    label = QLabel()
-    label.setObjectName(name)
-    label.setFont(theme.text_font(pixels, weight))
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    return label

@@ -8,17 +8,16 @@ from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
 from ..system import desk
 from . import theme
-from .notch import GROW_MS, Ears, Shape, Size, notch_on, outline
+from .notch import Ears, Shape, Size, even, notch_on, outline
 from .parachute import Silk, draw_parachute
 
 DROP_MS = 130
 BLINK_MS = 500
 MARK_HEIGHT = 4
 MARK_WIDTH, MARK_GAP = 14.0, 3.0
-EAR_MARK_WIDTH, EAR_MARK_GAP, EAR_MARKS_WIDE = 6.0, 2.0, 30
-EAR_CHUTE = 20
+EAR_MARK_WIDTH, EAR_MARK_GAP, EAR_MARKS_WIDE = 5.0, 2.0, 25
+EAR_CHUTE = 18
 ANY_WIDTH = 16777215  # Qt's word for no limit
-FADE_FROM, FADE_TO = 0.38, 0.85  # when, while the shape grows out of the notch, the words come up on it
 SHADOW_STRENGTH = 15  # the alpha of one layer of the shadow, next to the panel
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
 
@@ -145,11 +144,6 @@ class FloatingPanel(QWidget):
         self._drop.setEndValue(1.0)
         self._drop.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._drop.valueChanged.connect(self._hang)
-        self._fade = QVariantAnimation(self)
-        self._fade.setDuration(GROW_MS)
-        self._fade.setStartValue(0.0)
-        self._fade.setEndValue(1.0)
-        self._fade.valueChanged.connect(self._come_up)
 
     def set_signal(self, signal: str, *, loud: bool = False) -> None:
         """What is going on, for the parachute to show. `loud` turns the greys of the panel around."""
@@ -157,9 +151,9 @@ class FloatingPanel(QWidget):
         self._dress()
 
     def _dress(self, *_scheme) -> None:
-        greys, chip_height = theme.shade(), theme.CHIP_HEIGHT
+        greys = theme.shade()
         if self.notch is not None:
-            greys, chip_height = theme.NOTCH, theme.EAR_CHIP_HEIGHT
+            greys = theme.NOTCH
         elif self._loud:
             greys = theme.DAY if greys is theme.NIGHT else theme.NIGHT
         for chute in (self.chute, self.ears.chute) if self.ears else (self.chute,):
@@ -168,7 +162,7 @@ class FloatingPanel(QWidget):
             self.greys = greys
             for part in (self, *self.findChildren(QWidget)):  # Qt passes a new style on only to what has one
                 part.ensurePolished()
-            self.setStyleSheet(theme.panel_style(greys, chip_height))
+            self.setStyleSheet(theme.panel_style(greys, in_notch=self.notch is not None))
             self.update()
 
     def _hang(self, part: float) -> None:
@@ -215,6 +209,16 @@ class FloatingPanel(QWidget):
         painter.setBrush(QColor(self.greys.card))
         painter.drawPath(hanging(panel.adjusted(1, 0, -1, -1), self._radius - 1))
 
+    def _measure(self) -> None:
+        """Work out all sizes now, from the inside out. Qt would do it later, and until then the window is as high as
+        what was on it before: too high for less, and words are cut off when there are more."""
+        for part in (self.panel, self.ears):
+            if part is not None and part.layout() is not None:
+                part.layout().invalidate()
+                part.layout().activate()
+        self._outer.invalidate()
+        self._outer.activate()
+
     def place(self, screen_rect: QRect) -> None:
         """Hang it from the middle of the top of `screen_rect`, or from the notch of that screen."""
         notch, before = notch_on(screen_rect), self.notch
@@ -222,6 +226,7 @@ class FloatingPanel(QWidget):
         if (notch is None) != (before is None):
             self._change_to(notch is not None)
         self.arrange()
+        self._measure()
         self.adjustSize()
         if notch is None:
             x = screen_rect.x() + (screen_rect.width() - self.width()) // 2
@@ -238,7 +243,7 @@ class FloatingPanel(QWidget):
             self.ears.sit(self.notch, low=self.panel.isHidden())
 
     def set_width(self, width: float) -> None:
-        self.setFixedWidth(2 * round(width / 2) + 2 * theme.SHADOW)  # even: the middle of a notch is a whole point
+        self.setFixedWidth(even(width) + 2 * theme.SHADOW)
 
     def _change_to(self, in_notch: bool) -> None:
         if in_notch and self.ears is None:
@@ -256,26 +261,14 @@ class FloatingPanel(QWidget):
         self._dress()
 
     def _hold_shape(self) -> None:
-        """Have the black shape as big as this, and bring up what is on it once there is room."""
-        height = self.height() - theme.SHADOW
-        size = Size.of(self.width() - 2 * theme.SHADOW, height, self.notch)
-        Shape.shared().hold(self, self.notch, size)
-        if size == self._size:
-            return
-        self._size = size
-        self._fade.stop()
-        if desk.animations_on():
-            self._come_up(0.0)
-            self._fade.start()
+        """Have the black shape as big as this. It shows this window once it is."""
+        self._size = Size.of(self.width() - 2 * theme.SHADOW, self.height() - theme.SHADOW, self.notch)
+        Shape.shared().hold(self, self.notch, self._size)
 
     def _leave_shape(self) -> None:
         self._size = None
-        self._fade.stop()
-        self.setWindowOpacity(1.0)
         Shape.shared().let_go(self)
-
-    def _come_up(self, part: float) -> None:
-        self.setWindowOpacity(min(1.0, max(0.0, (part - FADE_FROM) / (FADE_TO - FADE_FROM))))
+        self.setWindowOpacity(1.0)
 
     def _paint_in_notch(self, area: QRect) -> None:
         """Black on the black shape: this window is what gets the clicks."""
