@@ -1,12 +1,12 @@
-# Freefall for Windows
+# Freefall for Windows and Mac
 
-Say or type what you want done, and it uses your PC to do it. "Open Notepad and write a shopping list." "Find the cheapest flight on this page." "Draw a house in Paint."
+Say or type what you want done, and it uses your PC or Mac to do it. "Open Notepad and write a shopping list." "Find the cheapest flight on this page." "Draw a house in Paint."
 
 ![The prompt bar, and the card while it works, when it asks something and when it is done](docs/windows.png)
 
-It runs on a subscription you already have, Claude Code or a ChatGPT plan, and requests count towards that plan's usual limits. Without one, use an API key from Gemini (there are free ones), OpenRouter, NVIDIA NIM, OpenAI, Anthropic, DeepSeek or Vercel. Speech is turned into text on your own PC.
+It runs on a subscription you already have, Claude Code or a ChatGPT plan, and requests count towards that plan's usual limits. Without one, use an API key from Gemini (there are free ones), OpenRouter, NVIDIA NIM, OpenAI, Anthropic, DeepSeek or Vercel. Speech is turned into text on your own computer.
 
-This is a Windows app for [Freefall](https://github.com/walidboulanouar/freefall), the open-source screen agent. Freefall has a Mac app and an experimental Windows console version; this adds the tray app, the pointer, voice and real mouse and keyboard control on Windows. It is an independent project, not made or endorsed by the Freefall authors, OpenAI or Anthropic.
+This is an app for [Freefall](https://github.com/walidboulanouar/freefall), the open-source screen agent. Freefall has a Mac app of its own and an experimental Windows console version. This one is the same on both systems: a tray or menu bar app with its own pointer, voice, your phone as a walkie-talkie, and real mouse and keyboard control. It is an independent project, not made or endorsed by the Freefall authors, OpenAI or Anthropic.
 
 > **It really uses your computer.** In Act mode it clicks and types in whatever is open, and it can make mistakes. Start in Watch mode, which only shows what it would do. Press Esc twice to stop it at any time.
 
