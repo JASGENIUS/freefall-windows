@@ -23,8 +23,8 @@ PC_MODELS = {  # what the user is told about each
     gpu_speech.SPARE: "250 MB, runs on any PC, one to two seconds a sentence",
 }
 MAC_MODELS = {
-    settings.MAC_SPEECH: "670 MB, the fastest",
-    gpu_speech.SPARE: "250 MB, slower",
+    settings.MAC_SPEECH: "670 MB, a small part of a second a sentence",
+    gpu_speech.SPARE: "250 MB, about a second a sentence",
 }
 MODELS = MAC_MODELS if IS_MAC else PC_MODELS
 # Upstream's version of a model that was taken off Hugging Face, and one there with the same files. Upstream's hashes

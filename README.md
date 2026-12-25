@@ -184,6 +184,13 @@ API keys are new in version 0.2.0. All seven services pass a check against a sta
 
 If the graphics card can't be used, Freefall switches to `whisper:small` when that is installed, and says so in `app.log`.
 
+On a Mac both run on the processor. Measured on 15 short sentences by computer voices, on an M1 with three cores (one of GitHub's Macs):
+
+| Model | Download | Time per sentence | Understood |
+|---|---|---|---|
+| `parakeet:v3` (recommended) | 670 MB | 0.1 s | 13 of 15 |
+| `whisper:small` | 250 MB | 0.9 to 1.3 s | 13 of 15 |
+
 With **Always listening** on:
 
 - Start with the wake word: "Freefall, search for movie tickets". After that, everything you say is a request until you end the conversation.
