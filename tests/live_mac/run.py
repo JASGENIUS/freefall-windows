@@ -7,6 +7,7 @@ Run with the Python that Freefall was installed into.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -120,11 +121,26 @@ def why_not(heard: list[Path], pid: int) -> None:
         print(
             f"---- {path.name}\n{path.read_text(encoding='utf-8', errors='replace')[-6000:] if path.is_file() else '-'}"
         )
-    for report in (Path.home() / "Library/Logs/DiagnosticReports").glob("Freefall*"):
-        print(f"---- {report.name}\n{report.read_text(encoding='utf-8', errors='replace')[:9000]}")
+    crashes()
     about = 'process == "Freefall" OR (eventMessage CONTAINS "io.github.jasgenius.freefall" AND messageType >= 16)'
     said = run("/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate", about)
     print(f"---- what macOS noted\n{said[-7000:]}")
+
+
+def crashes() -> None:
+    """macOS' own reports: why it ended, and where the thread was that it ended for."""
+    folder = Path.home() / "Library/Logs/DiagnosticReports"
+    wait_for(lambda: list(folder.glob("Freefall*")), 15)
+    for path in folder.glob("Freefall*"):
+        print(f"---- {path.name}")
+        try:
+            report = json.loads(path.read_text(encoding="utf-8").partition("\n")[2])
+            print(report.get("exception"), report.get("termination"), report.get("asi"))
+            for thread in (each for each in report["threads"] if each.get("triggered")):
+                print("thread", thread.get("name"), thread.get("queue"))
+                print(*(f"  {frame.get('symbol', '?')}" for frame in thread["frames"][:25]), sep="\n")
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"{exc!r}: {path.read_text(encoding='utf-8', errors='replace')[:6000]}")
 
 
 def logs() -> None:
@@ -163,6 +179,13 @@ def ask(pid: int) -> None:
     lines = ["press cmd+n", "wait 1500", f'type "{TYPED}"', "wait 500"]
     began = time.monotonic()
     type_text("lines: " + "; ".join(lines))
+    time.sleep(0.5)
+    behind = typed_in("TextEdit")
+    check(
+        "what is typed into the bar does not reach the window behind it",
+        "lines" not in behind,
+        f"{behind!r}, {in_front()}",
+    )
     tap(RETURN)
     acted = wait_for(lambda: SAID.is_file() and "freefall_act" in SAID.read_text(), 90)
     check("a request gets through to the mouse and keyboard", bool(acted), f"{time.monotonic() - began:.1f} s")
@@ -364,6 +387,8 @@ def main() -> int:
             leaves(app, pid)
         except Exception as exc:  # noqa: BLE001 - what it logged says why
             check("the app stays up", False, repr(exc))
+        if not SAID.is_file() or "Error executing" in SAID.read_text():
+            crashes()
     logs()
     if models := sys.argv[1:]:
         speech(models)

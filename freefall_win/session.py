@@ -16,7 +16,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from freefall.act.backend import make_input_backend
 from freefall.act.executor import Executor
 from freefall.act.interrupt import UserInputMonitor
 from freefall.act.mapping import Mapping
@@ -32,6 +31,7 @@ from websockets.exceptions import ConnectionClosed
 from . import CLIENT_NAME, events, mac_open, pause, pointer_loan, protocol
 from .desktop_picture import make_backend
 from .events import EventSink, UiEvent
+from .mac_keys import make_input_backend
 from .pointer_loan import BORROWING_VERBS, PointerLoan
 from .screen import LONG_WAIT_MS, PlannerCall, ScreenWatch, Step, wait_for_screen
 from .system import desk

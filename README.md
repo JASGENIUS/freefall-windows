@@ -261,6 +261,7 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `win32.py`, `mac.py` | the same few calls to each system: shortcut, pointer, windows |
 | `mac_pictures.py`, `mac_permissions.py` | pictures of the screen on a Mac, and what macOS allows |
 | `mac_open.py` | opening apps, folders and pages by name on a Mac |
+| `mac_keys.py` | pressing keys on a Mac, whose keyboard layout may only be asked for on the main thread |
 | `mac_app/`, `launcher/launcher.c` | the app on a Mac, and the small program inside it |
 | `leash.py` | ends a helper program on a Mac when Freefall is gone |
 | `updater.py`, `updates.py` | when to look for a new version, and getting and trying it |

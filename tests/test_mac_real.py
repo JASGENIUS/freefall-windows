@@ -136,3 +136,26 @@ def test_macos_answers_the_questions_of_the_interface():
 
 def test_what_everybody_can_write_to_is_not_trusted():
     assert trust_mac.safe_owner(Path("/usr/bin/open")) and not trust_mac.safe_owner(Path("/private/tmp"))
+
+
+# As in the app: the session has a thread of its own, and the main thread runs the windows. Nothing is typed.
+ASKS_FOR_KEYS = """
+import sys, threading, Quartz
+from {where} import make_input_backend
+found = []
+session = threading.Thread(target=lambda: found.append(make_input_backend(True).character_stroke("n")), daemon=True)
+session.start()
+for _ in range(100):
+    if session.is_alive():
+        Quartz.CFRunLoopRunInMode(Quartz.kCFRunLoopDefaultMode, 0.1, False)
+print(found)
+"""
+
+
+def test_asking_which_key_types_a_letter_does_not_end_the_app():
+    code = ASKS_FOR_KEYS.format(where="freefall_win.mac_keys")
+
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[(45, 0)]"
