@@ -51,6 +51,8 @@ CAPTURE_RETRY_S = 1.0  # wait before starting capture again; doubles with each f
 CAPTURE_RETRY_MAX_S = 10.0
 CAPTURE_RETRY_DOUBLINGS = 4
 CAPTURE_STOPPED = "Screen capture stopped. Freefall keeps trying to get it back."
+SCREEN_LOOK_S = 2.0  # how often a session that has no screen yet looks for one
+SCREEN_ASLEEP = "The screen is asleep or locked. Freefall connects once it is back."
 BLIND = "Freefall cannot see the screen right now. It may be locked or asleep. Try again once it is back."
 POINTER_LEAD_S = 0.09  # in Act mode the pointer overlay gets this long to reach a target before the click
 HANDSHAKE_TIMEOUT_S = 10.0
@@ -197,6 +199,7 @@ class Session:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._frames: deque[Frame] = deque(maxlen=FRAME_BACKLOG)
         self._frame_ready = asyncio.Event()
+        self._closing = asyncio.Event()
         self._commands: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._call = PlannerCall()
         self._before: Step | None = None  # what ran right before this line. None after a wait
@@ -242,6 +245,7 @@ class Session:
         self._loop = asyncio.get_running_loop()
         reason = "The session ended."
         try:
+            await self._screen_awake()
             async with connect(self.cfg.url, max_size=MAX_MESSAGE_BYTES, proxy=None) as ws:
                 self._ws = ws
                 self._try_watch()
@@ -262,6 +266,17 @@ class Session:
         finally:
             self._shutdown()
             self._emit(events.CLOSED, reason)
+
+    async def _screen_awake(self) -> None:
+        """Opened by an update in the night, or with a laptop's lid closed, there is no screen to work on yet."""
+        said = False
+        while not list_displays():
+            if not said:
+                self._emit(events.ERROR, SCREEN_ASLEEP, code="capture")
+            said = True
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._closing.wait(), SCREEN_LOOK_S)
+                raise _SessionOver
 
     def _try_watch(self) -> None:
         """Say right away when Esc twice cannot be had on this PC."""
@@ -731,6 +746,7 @@ class Session:
         await self._send("input.audio.end", {})
 
     async def close(self) -> None:
+        self._closing.set()
         if self._ws is not None:
             await self._ws.close()
 

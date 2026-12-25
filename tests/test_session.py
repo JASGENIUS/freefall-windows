@@ -99,12 +99,28 @@ def test_a_port_with_no_brain_ends_the_session_with_a_reason():
     assert kinds(seen) == [events.CLOSED] and seen[0].text
 
 
-def test_a_locked_or_sleeping_screen_ends_the_session_with_a_reason(monkeypatch):
-    monkeypatch.setattr(session_module, "list_displays", list)
+def test_a_session_begins_once_the_screen_is_awake(monkeypatch):
+    """Seen on a Mac that was asleep when Freefall opened: it stayed disconnected until somebody chose Restart."""
+    looks = iter([[], [], []])
+    monkeypatch.setattr(session_module, "SCREEN_LOOK_S", 0.01)
+    monkeypatch.setattr(session_module, "list_displays", lambda: next(looks, [DISPLAY]))
 
     seen = run(Brain())
 
-    assert kinds(seen) == [events.CLOSED] and "asleep or locked" in seen[0].text
+    assert kinds(seen)[:2] == [events.ERROR, events.CONNECTED]
+    assert "asleep or locked" in seen[0].text and seen[0].data["code"] == "capture"
+
+
+def test_a_session_that_waits_for_the_screen_can_be_closed(monkeypatch):
+    monkeypatch.setattr(session_module, "SCREEN_LOOK_S", 60.0)
+    monkeypatch.setattr(session_module, "list_displays", list)
+    seen = []
+    runner = SessionRunner(SessionConfig("ws://127.0.0.1:9", TOKEN, display=1), seen.append).start()
+    assert wait_until(lambda: events.ERROR in kinds(seen))
+
+    runner.close()
+
+    assert kinds(seen) == [events.ERROR, events.CLOSED] and not runner._thread.is_alive()
 
 
 def test_act_mode_posts_each_line_and_reports_what_could_not_run():
