@@ -26,7 +26,9 @@ def other() -> None:
     app = AppKit.NSApplication.sharedApplication()
     app.setActivationPolicy_(0)
     style = 1 | 2 | 8  # titled, closable, resizable
-    window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(((300, 200), (700, 450)), style, 2, False)
+    window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+        ((300, 200), (700, 450)), style, 2, False
+    )
     window.setCollectionBehavior_(1 << 7)  # may go full screen
     window.setBackgroundColor_(AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.2, 0.6, 0.4, 1))
     window.setTitle_("A window that goes full screen")
@@ -68,9 +70,7 @@ class HighSpace:
     def add(self, window: int) -> None:
         numbers = self._array([window])
         kept = HighSpace.kept
-        self.lib.SLSSpaceAddWindowsAndRemoveFromSpaces(
-            self.me, ctypes.c_uint64(self.space), numbers, 7
-        )
+        self.lib.SLSSpaceAddWindowsAndRemoveFromSpaces(self.me, ctypes.c_uint64(self.space), numbers, 7)
         del kept
 
 
@@ -95,7 +95,9 @@ def main() -> int:
     if not real:
         mac.notches = lambda: [(middle - WIDE / 2, 0.0, WIDE, HIGH)]
     print("kind of program", AppKit.NSApplication.sharedApplication().activationPolicy(), "(1: menu bar only)")
-    print("notch", real or "made up", "screen", screen.geometry().getRect(), "room", screen.availableGeometry().getRect())
+    print(
+        "notch", real or "made up", "screen", screen.geometry().getRect(), "room", screen.availableGeometry().getRect()
+    )
     if film:
         hide = mac.hide_from_capture
 
@@ -122,11 +124,15 @@ def main() -> int:
         main_screen = AppKit.NSScreen.screens()[0]
         room = main_screen.visibleFrame()
         gap = main_screen.frame().size.height - room.origin.y - room.size.height
-        return tuple(ours), tuple(bars), ("gap", gap, "notch", tuple(mac.notches()), "qt", screen.availableGeometry().y())
+        return (
+            tuple(ours),
+            tuple(bars),
+            ("gap", gap, "notch", tuple(mac.notches()), "qt", screen.availableGeometry().y()),
+        )
 
     def watch(name: str, each) -> None:
         nonlocal began
-        moved = 0
+        moved, covered, seen_for, at = 0, 0.0, 0.0, time.time()
         video = None
         if film:
             path = out / f"full-{name}.mov"
@@ -138,7 +144,11 @@ def main() -> int:
         while time.time() - began < LASTS_S + 1.4:
             QApplication.processEvents()
             each()
-            now = state()
+            now, passed, at = state(), time.time() - at, time.time()
+            order = [window[0] for window in now[0]]  # the front one first
+            if "shape" in order and order[-1] != "?" and len(order) > 1:
+                seen_for += passed
+                covered += passed if order[0] == "shape" else 0.0
             if now != before:
                 changes = [str(part) for part, old in zip(now, before or (None,) * 3, strict=True) if part != old]
                 print(f"  {time.time() - began:5.2f} {' | '.join(changes)}", flush=True)
@@ -149,10 +159,10 @@ def main() -> int:
             print(f"  other program {what} at {float(at) - began:.2f}")
         if video:
             video.wait(20)
-        print(f"{name}: {moved} changes", flush=True)
+        print(f"{name}: {moved} changes, the words were covered for {covered:.2f} s of {seen_for:.2f} s", flush=True)
 
     shape = notch.Shape.shared()
-    for way in ways:
+    for turn, way in enumerate(ways, 1):
         card, pills = Hud(), Pills()
         card.set_screen(screen.availableGeometry())
         card._knows_how_to_stop = True
@@ -163,7 +173,13 @@ def main() -> int:
             names[int(its.windowNumber())] = name
             if way == "calm":
                 its.setStyleMask_(its.styleMask() | 1 << 7)  # does not activate its program
-            print("  window", name, "style", hex(its.styleMask()), "behaviour", hex(its.collectionBehavior()), its.level())
+            if way == "above" and name != "shape":
+                its.setLevel_(its.level() + 1)  # one level over the black shape
+            if way == "child" and name != "shape":
+                mac._window(int(shape.winId())).addChildWindow_ordered_(its, 1)  # AppKit keeps it over its parent
+            print(
+                "  window", name, "style", hex(its.styleMask()), "behaviour", hex(its.collectionBehavior()), its.level()
+            )
             if high:
                 high.add(int(its.windowNumber()))
 
@@ -171,7 +187,7 @@ def main() -> int:
         card.show_action("Clicking", 3)
         number(card, "card"), number(shape, "shape")
         print(f"== {way}: at work")
-        watch(f"{way}-work", lambda: None)
+        watch(f"{turn}-{way}-work", lambda: None)
         card.hide()
         pills.show([screen], AWAKE, "freefall")
         number(pills.all[0], "sign"), number(shape, "shape")
@@ -183,7 +199,7 @@ def main() -> int:
                 pills.show([screen], AWAKE, "freefall")
 
         print(f"== {way}: listening")
-        watch(f"{way}-listen", sync)
+        watch(f"{turn}-{way}-listen", sync)
         pills.hide()
     return 0
 
