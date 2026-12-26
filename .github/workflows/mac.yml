@@ -11,25 +11,50 @@ concurrency:
   group: mac-version-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - name: The program inside the app is the one its source says
+        run: uv tool run --from ziglang==0.17.1 --python 3.12 python scripts/build_launcher.py --check
   mac:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]  # GitHub has no macOS 14 any more
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - name: Measure
+      - name: Tests
+        timeout-minutes: 8
+        run: |
+          uv sync --locked --managed-python --python 3.13
+          uv run pytest -q
+      - name: The package works the way people install it
+        if: always()
         run: |
           uv tool install --managed-python --python 3.13 .
+          "$(uv tool dir)/freefall-win/bin/python" -I -X utf8 -m freefall_win.selftest
           "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
-          PY="$(uv tool dir)/freefall-win/bin/python"
-          mkdir -p "$RUNNER_TEMP/live"
-          "$PY" -u tests/live_mac/full_screen.py "$RUNNER_TEMP/live" video now above child now above child now above child || true
+      - name: Opened as an app, it does what it is asked
+        if: always()
+        run: |
+          "$(uv tool dir)/freefall-win/bin/python" -u tests/live_mac/run.py parakeet:v3 whisper:small
+      - name: An update takes its place, and one that does not start is taken back
+        if: always()
+        env:
+          SOURCE: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+        run: |
+          uv tool install --force --managed-python --python 3.13 "freefall-win @ $SOURCE"
+          "$(uv tool dir)/freefall-win/bin/freefall-win-setup" --speech none
+          "$(uv tool dir)/freefall-win/bin/python" -u tests/live_mac/update.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
