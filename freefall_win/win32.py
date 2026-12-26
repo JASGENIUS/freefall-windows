@@ -8,6 +8,8 @@ import sys
 from collections.abc import Callable
 from ctypes import wintypes
 
+from . import microphone
+
 WM_HOTKEY = 0x0312
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -83,6 +85,16 @@ SPEECH_RESTS_AFTER_S = 0  # never: loading it again onto the graphics card takes
 
 def give_back_memory() -> None:
     """Windows takes back what is free by itself."""
+
+
+def open_microphone(on_sound: Callable[[bytes], None], rate_hz: int, piece: int = 0) -> microphone.Microphone:
+    """`piece`: how many samples to hand over at a time; 0 leaves it to the system. It hears until it is closed."""
+    return microphone.Microphone(on_sound, rate_hz, piece)
+
+
+def warm_up_microphone() -> None:
+    """Do the slow part of opening one ahead of time."""
+    microphone.warm_up()
 
 
 def speech_threads() -> int:

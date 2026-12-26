@@ -1,4 +1,3 @@
-import sys
 import threading
 import time
 import types
@@ -8,16 +7,10 @@ import pytest
 from freefall_win import voice
 
 
-class FakeStream:
-    def __init__(self, **options):
-        self.options = options
-        self.started = self.closed = False
-
-    def start(self):
-        self.started = True
-
-    def stop(self):
-        pass
+class FakeMicrophone:
+    def __init__(self, on_sound, rate_hz, piece=0):
+        self.hear, self.rate_hz, self.piece = on_sound, rate_hz, piece
+        self.closed = False
 
     def close(self):
         self.closed = True
@@ -25,14 +18,14 @@ class FakeStream:
 
 @pytest.fixture
 def microphone(monkeypatch):
-    streams = []
+    opened = []
 
-    def open_stream(**options):
-        streams.append(FakeStream(**options))
-        return streams[-1]
+    def open_one(*how):
+        opened.append(FakeMicrophone(*how))
+        return opened[-1]
 
-    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(RawInputStream=open_stream))
-    return streams
+    monkeypatch.setattr(voice.desk, "open_microphone", open_one)
+    return opened
 
 
 def until(condition, seconds=10.0) -> bool:
@@ -43,22 +36,18 @@ def until(condition, seconds=10.0) -> bool:
     return condition()
 
 
-def hear(stream, sound: bytes) -> None:
-    stream.options["callback"](sound, len(sound) // 2, None, None)
-
-
 def test_recording_collects_audio_until_stopped(microphone):
     recorder = voice.Recorder()
 
     recorder.start()
-    assert until(lambda: microphone and microphone[0].started) and recorder.recording and not recorder.hears
-    hear(microphone[0], b"\x01\x00" * 10)
+    assert until(lambda: microphone) and recorder.recording and not recorder.hears
+    microphone[0].hear(b"\x01\x00" * 10)
     hears = recorder.hears
-    hear(microphone[0], b"\x02\x00" * 10)
+    microphone[0].hear(b"\x02\x00" * 10)
     recorded = recorder.stop()
 
     assert hears and recorded == b"\x01\x00" * 10 + b"\x02\x00" * 10
-    assert microphone[0].options["samplerate"] == 24000 and microphone[0].closed and not recorder.recording
+    assert microphone[0].rate_hz == 24000 and until(lambda: microphone[0].closed) and not recorder.recording
 
 
 def test_what_is_said_before_talking_counts_is_kept(microphone):
@@ -66,10 +55,10 @@ def test_what_is_said_before_talking_counts_is_kept(microphone):
     recorder = voice.Recorder()
 
     recorder.get_ready()
-    assert until(lambda: microphone and microphone[0].started) and not recorder.recording
-    hear(microphone[0], b"\x01\x00" * 10)
+    assert until(lambda: microphone) and not recorder.recording
+    microphone[0].hear(b"\x01\x00" * 10)
     recorder.start()
-    hear(microphone[0], b"\x02\x00" * 10)
+    microphone[0].hear(b"\x02\x00" * 10)
 
     assert recorder.stop() == b"\x01\x00" * 10 + b"\x02\x00" * 10 and len(microphone) == 1
 
@@ -77,46 +66,101 @@ def test_what_is_said_before_talking_counts_is_kept(microphone):
 def test_a_tap_closes_the_microphone_and_leaves_nothing_for_the_next_recording(microphone):
     recorder = voice.Recorder()
     recorder.get_ready()
-    assert until(lambda: microphone and microphone[0].started)
-    hear(microphone[0], b"\x01\x00" * 10)
+    assert until(lambda: microphone)
+    microphone[0].hear(b"\x01\x00" * 10)
 
     recorder.forget()
     assert until(lambda: microphone[0].closed)
     recorder.start()
-    assert until(lambda: len(microphone) == 2 and microphone[1].started)
-    hear(microphone[0], b"\x07\x00" * 10)  # the old one's last sound comes late
-    hear(microphone[1], b"\x02\x00" * 10)
+    assert until(lambda: len(microphone) == 2)
+    microphone[0].hear(b"\x07\x00" * 10)  # the old one's last sound comes late
+    microphone[1].hear(b"\x02\x00" * 10)
 
     assert recorder.stop() == b"\x02\x00" * 10
 
 
 @pytest.mark.parametrize("end", ["forget", "stop"])
 def test_a_microphone_that_opens_after_it_was_let_go_is_closed_again(monkeypatch, end):
-    streams, may_open = [], threading.Event()
+    opened, may_open = [], threading.Event()
 
-    def slow(**options):
+    def slow(*how):
         may_open.wait(10)
-        streams.append(FakeStream(**options))
-        return streams[-1]
+        opened.append(FakeMicrophone(*how))
+        return opened[-1]
 
-    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(RawInputStream=slow))
+    monkeypatch.setattr(voice.desk, "open_microphone", slow)
     recorder = voice.Recorder()
     recorder.start()
 
     getattr(recorder, end)()
     may_open.set()
 
-    assert not recorder.recording and until(lambda: bool(streams) and streams[0].closed)
+    assert not recorder.recording and until(lambda: bool(opened) and opened[0].closed)
+
+
+@pytest.fixture
+def stuck(monkeypatch):
+    """A sound system that never gets done with closing a microphone, as a Mac's did on 2026-12-25."""
+    opened, may_close = [], threading.Event()
+
+    class Stuck(FakeMicrophone):
+        def close(self):
+            may_close.wait(30)
+            super().close()
+
+    def open_one(*how):
+        opened.append(Stuck(*how))
+        return opened[-1]
+
+    monkeypatch.setattr(voice.desk, "open_microphone", open_one)
+    yield opened
+    may_close.set()
+    assert voice.wait_until_closed(10)
+
+
+def test_a_microphone_that_never_closes_holds_nothing_up(stuck):
+    recorder = voice.Recorder()
+
+    recorder.start()
+    assert until(lambda: stuck)
+    stuck[0].hear(b"\x01\x00" * 10)
+    first = recorder.stop()
+    recorder.start()
+    assert until(lambda: len(stuck) == 2)
+    stuck[0].hear(b"\x07\x00" * 10)
+    stuck[1].hear(b"\x02\x00" * 10)
+    second = recorder.stop()
+
+    assert (first, second) == (b"\x01\x00" * 10, b"\x02\x00" * 10)
+    assert not stuck[0].closed and not voice.wait_until_closed(0.01)
+
+
+def test_always_listening_goes_off_and_on_again_past_a_microphone_that_never_closes(stuck):
+    heard = []
+    listener = voice.Listener(heard.append)
+
+    listener.start()
+    listener.stop()
+    off = listener.listening
+    listener.start()
+    for block in sound(0, 1.5) + sound(4000, 1.0) + sound(0, 1.0):
+        stuck[0].hear(block)  # let go of: what it still says counts for nothing
+    from_the_old_one = list(heard)
+    for block in sound(0, 1.5) + sound(4000, 1.0) + sound(0, 1.0):
+        stuck[1].hear(block)
+    listener.stop()
+
+    assert not off and from_the_old_one == [] and len(heard) == 1
 
 
 def test_recording_stops_growing_at_the_time_limit(microphone):
     recorder = voice.Recorder()
     recorder.start()
-    assert until(lambda: microphone and microphone[0].started)
+    assert until(lambda: microphone)
     second = b"\x00\x00" * voice.RATE_HZ
 
     for _ in range(int(voice.MAX_TALK_S) + 5):
-        hear(microphone[0], second)
+        microphone[0].hear(second)
 
     assert len(recorder.stop()) == int(voice.MAX_TALK_S) * len(second)
 
@@ -127,17 +171,17 @@ def test_starting_twice_keeps_one_microphone_and_stop_without_start_is_empty(mic
     assert recorder.stop() == b""
     recorder.start()
     recorder.start()
-    assert until(lambda: microphone and microphone[0].started)
+    assert until(lambda: microphone)
     recorder.stop()
 
     assert len(microphone) == 1
 
 
 def test_a_microphone_that_will_not_open_is_reported_for_the_user(monkeypatch):
-    def refuse(**_options):
+    def refuse(*_how):
         raise RuntimeError("no input device")
 
-    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(RawInputStream=refuse))
+    monkeypatch.setattr(voice.desk, "open_microphone", refuse)
     recorder = voice.Recorder()
 
     recorder.start()
@@ -291,28 +335,28 @@ def test_the_listener_hands_over_what_is_said_and_nothing_while_paused(microphon
 
     listener.start()
     listener.start()  # already open: no second microphone
-    feed = microphone[0].options["callback"]
+    feed = microphone[0].hear
     for block in sound(0, 1.5):
-        feed(block, 0, None, None)
+        feed(block)
     listener.pause(True)
     for block in sound(4000, 1.0) + sound(0, 1.0):
-        feed(block, 0, None, None)
+        feed(block)
     during_push_to_talk = list(heard)
     listener.pause(False)
     for block in sound(4000, 1.0) + sound(0, 1.0):
-        feed(block, 0, None, None)
+        feed(block)
     listener.stop()
     listener.stop()
 
-    assert len(microphone) == 1 and microphone[0].options["blocksize"] == BLOCK and microphone[0].closed
+    assert len(microphone) == 1 and microphone[0].piece == BLOCK and until(lambda: microphone[0].closed)
     assert during_push_to_talk == [] and len(heard) == 1 and not listener.listening
 
 
 def test_a_microphone_that_will_not_open_stops_always_listening_with_a_reason(monkeypatch):
-    def refuse(**_options):
+    def refuse(*_how):
         raise OSError("no input device")
 
-    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(RawInputStream=refuse))
+    monkeypatch.setattr(voice.desk, "open_microphone", refuse)
     listener = voice.Listener(lambda _pcm: None)
 
     with pytest.raises(voice.VoiceError, match="no input device"):
@@ -376,10 +420,10 @@ def test_an_error_while_handling_audio_is_logged_and_the_microphone_stays_open(m
 
     listener = voice.Listener(explode)
     listener.start()
-    feed = microphone[0].options["callback"]
+    feed = microphone[0].hear
 
     for block in sound(0, 1.5) + sound(4000, 1.0) + sound(0, 1.0):
-        feed(block, 0, None, None)
+        feed(block)
 
     assert "could not be handled" in caplog.text and listener.listening
 
@@ -405,7 +449,7 @@ def test_an_open_microphone_that_delivers_nothing_is_stalled(microphone, monkeyp
     listener.start()
     now[0] += voice.STALLED_S + 1
     silent = listener.stalled
-    microphone[0].options["callback"](sound(0, 0.03)[0], 0, None, None)
+    microphone[0].hear(sound(0, 0.03)[0])
 
     assert not before and silent and not listener.stalled
 
@@ -428,7 +472,7 @@ def test_the_listener_remembers_the_loudest_sound_until_asked(microphone):
     listener = voice.Listener(lambda _pcm: None)
     listener.start()
     for block in sound(40, 0.3) + sound(700, 0.06) + sound(40, 0.3):
-        microphone[0].options["callback"](block, 0, None, None)
+        microphone[0].hear(block)
 
     assert listener.take_loudest() == pytest.approx(700) and listener.take_loudest() == 0.0
 

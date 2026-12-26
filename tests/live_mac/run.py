@@ -430,6 +430,9 @@ def microphone() -> None:
     """A real one, or a Mac without: either way nothing may hang. The app itself opens it in the background."""
     said = run(sys.executable, "-c", HEARD, limit=30)
     check("the microphone is opened and let go", "let go in" in said, said[-400:])
+    again = run(sys.executable, str(HERE / "microphone.py"), "freefall", "60", limit=120)
+    check("the microphone opens and closes 60 times", "60 times" in again, again[-600:])
+    print("through PortAudio:", run(sys.executable, str(HERE / "microphone.py"), "portaudio", "60", limit=120)[-300:])
 
 
 def in_a_notch() -> None:

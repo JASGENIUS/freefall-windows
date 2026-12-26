@@ -42,6 +42,7 @@ CAPTURE_ERROR = "capture"
 TRANSCRIBED = frozenset(
     {events.SAY, events.ENGINE, events.COMMAND, events.CONFIRM, events.BLOCKED, events.ERROR, events.STOPPED}
 )
+CLOSING_S = 1.0  # how long a microphone may take to close when Freefall ends
 READY = "ready"  # internal event: the brain and session are up
 RESTING = frozenset({"Listening", "Idle", "Paused"})
 NO_BRAIN = "brain"  # error code: the brain did not start
@@ -192,6 +193,7 @@ class Controller(SpeechControl, PhoneControl, QObject):
         with self._restarting:  # a start-up in flight finishes first, so its brain is stopped too
             self._shut_down(stop_brain=True)
         self.tray.hide()
+        voice.wait_until_closed(CLOSING_S)
         self.app.quit()
 
     def _register_hotkey(self) -> None:

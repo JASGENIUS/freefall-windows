@@ -270,7 +270,8 @@ With an API key, the brain asks the service itself. Upstream already knows six o
 | `leash.py` | ends a helper program on a Mac when Freefall is gone |
 | `updater.py`, `updates.py` | when to look for a new version, and getting and trying it |
 | `update_helper.py`, `selftest.py` | putting it in place while the app is closed, and the test it has to pass first |
-| `voice.py`, `gpu_speech.py`, `name_hint.py` | microphone and speech |
+| `voice.py`, `gpu_speech.py`, `name_hint.py` | recording and speech |
+| `microphone.py`, `mac_microphone.py` | the microphone itself, on Windows and on a Mac |
 | `ui/` | prompt bar, status card, pointer, tray icon, settings window |
 
 ## Developing

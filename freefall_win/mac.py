@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from . import mac_permissions
+from . import mac_microphone, mac_permissions
 
 IS_MAC = sys.platform == "darwin"
 IN_PIXELS = False  # a position on the desktop is in points, whatever the display's scaling
@@ -75,6 +75,16 @@ def start_up() -> None:
 def give_back_memory() -> None:
     """Hand memory that is free again to macOS. By itself it stays with the program for later."""
     ctypes.CDLL(None).malloc_zone_pressure_relief(None, ctypes.c_size_t(0))
+
+
+def open_microphone(on_sound: Callable[[bytes], None], rate_hz: int, piece: int = 0) -> mac_microphone.Microphone:
+    """`piece`: how many samples to hand over at a time; 0 leaves it to the system. It hears until it is closed."""
+    return mac_microphone.Microphone(on_sound, rate_hz, piece)
+
+
+def warm_up_microphone() -> None:
+    """Do the slow part of opening one ahead of time."""
+    mac_microphone.warm_up()
 
 
 def speech_threads() -> int:
