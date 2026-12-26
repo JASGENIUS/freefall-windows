@@ -68,8 +68,22 @@ spy(notch.Shape,"shape");
 from freefall_win.ui import widgets
 spy(widgets.FloatingPanel,"panel"); spy(widgets.StepMarks,"marks"); spy(widgets.Chute,"chute"); spy(notch.SoundBars,"bars"); spy(AgentCursor,"pointer")
 hud.set_screen(area)
-phase("bar opens",lambda:prompt.open(area),0.5)
-phase("bar closes",prompt.close_bar,0.5)
+parts=[]
+def timed(owner,name):
+    old=getattr(owner,name)
+    def do(*a,**k):
+        t=time.perf_counter()
+        try: return old(*a,**k)
+        finally: parts.append((name,1000*(time.perf_counter()-t)))
+    setattr(owner,name,do)
+for name in ("place","show","raise_","activateWindow"): timed(prompt,name)
+for name in ("take_foreground","foreground_window","restore_foreground","hide_from_capture","set_click_through","notches"): timed(desk,name)
+timed(prompt.field,"setFocus"); timed(shape,"hold"); timed(shape,"_follow"); timed(shape,"show")
+def told():
+    print("   "+", ".join(f"{n} {t:.1f}" for n,t in parts if t>=1)); parts.clear()
+for n in range(3):
+    phase(f"bar opens, {n+1}",lambda:prompt.open(area),0.5); told()
+    phase("bar closes",prompt.close_bar,0.5); told()
 hud._knows_how_to_stop=True
 phase("working sign comes",lambda:hud.show_busy("Thinking"),0.5)
 def steps():

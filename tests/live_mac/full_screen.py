@@ -83,8 +83,8 @@ def main() -> int:
 
     from freefall_win import mac
 
-    mac.start_up()
     app = QApplication([])
+    mac.start_up()  # after Qt, as in main.py: Qt makes a normal program of it, and those are not shown over full screen
     from freefall_win.ui import notch, theme
     from freefall_win.ui.hud import Hud
     from freefall_win.ui.listening_pill import AWAKE, Pills
@@ -94,6 +94,7 @@ def main() -> int:
     middle, real = screen.geometry().width() / 2, mac.notches()
     if not real:
         mac.notches = lambda: [(middle - WIDE / 2, 0.0, WIDE, HIGH)]
+    print("kind of program", AppKit.NSApplication.sharedApplication().activationPolicy(), "(1: menu bar only)")
     print("notch", real or "made up", "screen", screen.geometry().getRect(), "room", screen.availableGeometry().getRect())
     if film:
         hide = mac.hide_from_capture
@@ -160,12 +161,9 @@ def main() -> int:
         def number(window, name: str, way: str = way, high=high) -> None:
             its = mac._window(int(window.winId()))
             names[int(its.windowNumber())] = name
-            if way == "level":
-                its.setLevel_(27)
-            if way == "saver":
-                its.setLevel_(1000)
-            if way == "apps":
-                its.setCollectionBehavior_(mac.EVERY_SPACE | 1 << 18)
+            if way == "calm":
+                its.setStyleMask_(its.styleMask() | 1 << 7)  # does not activate its program
+            print("  window", name, "style", hex(its.styleMask()), "behaviour", hex(its.collectionBehavior()), its.level())
             if high:
                 high.add(int(its.windowNumber()))
 

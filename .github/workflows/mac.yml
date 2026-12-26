@@ -32,7 +32,8 @@ jobs:
           "$PY" -u tests/live_mac/measure_start.py || true
           "$PY" -u tests/live_mac/measure_windows.py real notch || true
           "$PY" -u tests/live_mac/measure_windows.py real || true
-          "$PY" -u tests/live_mac/full_screen.py "$RUNNER_TEMP/live" video now level saver apps space || true
+          "$PY" -u tests/live_mac/spaces.py || true
+          "$PY" -u tests/live_mac/full_screen.py "$RUNNER_TEMP/live" video now calm space || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
